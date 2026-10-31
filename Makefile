@@ -122,7 +122,7 @@ pack: ## build the .plasmoid archive
 	  echo "wrote $$out"; \
 	fi
 
-tag: ## bump version, commit, tag, push
+tag: ## open a release PR (bump version); merging it tags + publishes
 	@./tag.sh
 
 .PHONY: run-windows test-windows
