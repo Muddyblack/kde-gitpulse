@@ -8,7 +8,6 @@
 // read:user, so the contribution graph may still want its own classic token —
 // or `gh auth refresh -s read:user`.
 import QtQuick
-import org.kde.plasma.plasma5support as Plasma5Support
 
 QtObject {
     id: gh
@@ -24,6 +23,8 @@ QtObject {
             gh.state = "";
             return;
         }
+        if (gh.state === "probing")
+            return;
         gh.state = "probing";
         source.connectSource(gh.command);
     }
@@ -39,12 +40,10 @@ QtObject {
     // login — they need different advice.
     readonly property string command: "sh -c 'command -v gh >/dev/null 2>&1 || { echo __GITPULSE_NO_GH__; exit 0; }; gh auth token 2>/dev/null'"
 
-    readonly property Plasma5Support.DataSource source: Plasma5Support.DataSource {
-        engine: "executable"
-        connectedSources: []
-
+    readonly property PlasmaCommandSource source: PlasmaCommandSource {
         onNewData: function (src, data) {
-            disconnectSource(src);
+            if (!gh.enabled)
+                return;
             var out = String(data["stdout"] || "").trim();
             if (out === "__GITPULSE_NO_GH__") {
                 gh.token = "";

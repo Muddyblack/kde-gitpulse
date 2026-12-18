@@ -227,29 +227,6 @@ QtObject {
     }
 
     /**
-     * Multi-instance ownership.
-     *
-     * A shared engine can be watched by several hosts at once (one panel
-     * placement per monitor, say). Only one of them should act on `arrived`/
-     * `muteRequested` — otherwise the same event fires a desktop notification
-     * or a config write once per placement. Whichever host asks first owns
-     * it; if that host is destroyed (its placement removed), the next asker
-     * takes over.
-     */
-    property var _owner: null
-
-    function claimOwner(host) {
-        if (!engine._owner)
-            engine._owner = host;
-        return engine._owner === host;
-    }
-
-    function releaseOwner(host) {
-        if (engine._owner === host)
-            engine._owner = null;
-    }
-
-    /**
      * Return one shared, expiring source URL for any avatar.
      *
      * The version is deliberately identical for every use during its TTL: a
@@ -294,7 +271,54 @@ QtObject {
 
     // ── lifecycle ───────────────────────────────────────────────────────────
 
+    // Non-Plasma hosts manage visibility themselves. Plasma shares one engine
+    // across all placements, including the initial credential bootstrap.
+    property var panels: null
+    // Only the first live panel handles notifications, mute writes and CLI auth.
+    readonly property var notificationOwner: panels && panels.length ? panels[0] : null
+    readonly property bool popupOpen: panels === null || panels.some(panel => panel && panel.expanded)
+    property double lastDetails: 0
+    property double lastStatus: 0
+
+    function attachPanel(panel) {
+        const first = !panels || !panels.length;
+        panels = (panels || []).concat([panel]);
+        if (first)
+            _restartTimer.restart();
+    }
+
+    function detachPanel(panel) {
+        panels = (panels || []).filter(item => item !== panel);
+        if (!panels.length) {
+            _restartTimer.stop();
+            cancel();
+        }
+    }
+
+    onPopupOpenChanged: {
+        if (!popupOpen || !panels || _restartTimer.running)
+            return;
+        const now = Date.now();
+        if (statusEnabled && now - lastStatus >= _statusTimer.interval)
+            refreshStatus();
+        if (_bootstrapped && now - lastDetails >= _slowTimer.interval)
+            refreshDetails();
+    }
+
+    function refreshDetails() {
+        lastDetails = Date.now();
+        if (profileEnabled)
+            refreshProfile();
+        if (copilotEnabled)
+            refreshCopilot();
+    }
+
     function start() {
+        _restartTimer.stop();
+        if (panels && !panels.length)
+            return;
+        lastDetails = 0;
+        lastStatus = 0;
         engine.cancel();
         engine._bootstrapped = 0;
         engine._seeded = false;
@@ -364,12 +388,8 @@ QtObject {
             engine.refreshActions();
         if (engine.statusEnabled)
             engine.refreshStatus();
-        if (includeSlow) {
-            if (engine.profileEnabled)
-                engine.refreshProfile();
-            if (engine.copilotEnabled)
-                engine.refreshCopilot();
-        }
+        if (includeSlow && engine.popupOpen)
+            engine.refreshDetails();
     }
 
     /** Abort every in-flight request — an account changed, or the host is closing. */
@@ -566,6 +586,9 @@ QtObject {
     }
 
     function refreshStatus() {
+        if (!engine.statusEnabled || !engine.popupOpen)
+            return;
+        engine.lastStatus = Date.now();
         engine._track(GitHub.serviceSummary(function (res) {
             engine._setError("status", res.ok ? "" : res.error, res.message || "");
             if (!res.ok || !res.data)
@@ -966,7 +989,7 @@ QtObject {
     readonly property Timer _inboxTimer: Timer {
         interval: Math.max(30, engine.inboxIntervalSec) * 1000
         repeat: true
-        running: engine.active && engine.configured && engine.primaryError !== Http.ERR.RATE_LIMIT
+        running: engine.active && (!engine.panels || engine.panels.length > 0) && engine.configured && engine.primaryError !== Http.ERR.RATE_LIMIT
         onTriggered: engine.refreshInbox()
     }
 
@@ -987,19 +1010,14 @@ QtObject {
     readonly property Timer _slowTimer: Timer {
         interval: Math.max(300, engine.profileIntervalSec) * 1000
         repeat: true
-        running: engine._inboxTimer.running && (engine.profileEnabled || engine.copilotEnabled)
-        onTriggered: {
-            if (engine.profileEnabled)
-                engine.refreshProfile();
-            if (engine.copilotEnabled)
-                engine.refreshCopilot();
-        }
+        running: engine.popupOpen && engine._inboxTimer.running && (engine.profileEnabled || engine.copilotEnabled)
+        onTriggered: engine.refreshDetails()
     }
 
     readonly property Timer _statusTimer: Timer {
         interval: Math.max(60, engine.statusIntervalSec) * 1000
         repeat: true
-        running: engine.active && engine.statusEnabled
+        running: engine.active && engine.popupOpen && engine.statusEnabled
         onTriggered: engine.refreshStatus()
     }
 

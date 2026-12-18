@@ -12,6 +12,16 @@ import "../package/contents/code/Http.js" as Http
 QtObject {
     id: suite
 
+    property QtObject panelA: QtObject {
+        property bool expanded: false
+    }
+    property QtObject panelB: QtObject {
+        property bool expanded: false
+    }
+
+    readonly property bool ownsA: engine.notificationOwner === panelA
+    readonly property bool ownsB: engine.notificationOwner === panelB
+
     property int passed: 0
     property int failed: 0
 
@@ -62,6 +72,26 @@ QtObject {
         ok("search timer is stopped", !suite.engine._searchTimer.running);
         ok("actions timer is stopped", !suite.engine._actionsTimer.running);
         ok("status timer respects statusEnabled", !suite.engine._statusTimer.running);
+
+        engine.attachPanel(panelA);
+        ok("first panel schedules startup", engine._restartTimer.running);
+        engine._restartTimer.stop();
+        engine.attachPanel(panelB);
+        ok("second panel leaves startup alone", !engine._restartTimer.running);
+        ok("only the first panel handles notifications", ownsA && !ownsB);
+        ok("closed popups defer detail polls", !engine.popupOpen);
+        panelB.expanded = true;
+        ok("either popup can request details", engine.popupOpen);
+        engine.detachPanel(panelB);
+        ok("removing the open panel stops detail polls", !engine.popupOpen);
+        engine.detachPanel(panelA);
+        ok("last detach releases the panels", engine.panels.length === 0 && engine.notificationOwner === null);
+        engine.attachPanel(panelA);
+        engine.attachPanel(panelB);
+        engine.detachPanel(panelA);
+        ok("notifications move to the remaining panel", !ownsA && ownsB);
+        engine.detachPanel(panelB);
+        ok("no owner after teardown", !ownsA && !ownsB);
 
         console.warn("\n  Engine — actions are safe to call while unconfigured");
         // Each of these used to be a plausible crash: null items, no token, no

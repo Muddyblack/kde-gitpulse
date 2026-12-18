@@ -112,7 +112,7 @@ PlasmoidItem {
 
     /** Only ask `gh` for a token when an account actually wants to borrow it. */
     readonly property GhToken gh: GhToken {
-        enabled: root.accounts.some(a => a.useCli)
+        enabled: root.notifyOwner && root.accounts.some(a => a.useCli)
     }
 
     /**
@@ -151,6 +151,7 @@ PlasmoidItem {
     Binding {
         target: root.engine
         property: "cliToken"
+        when: root.notifyOwner
         value: root.gh.token
     }
     Binding {
@@ -264,11 +265,9 @@ PlasmoidItem {
         value: Plasmoid.configuration.showUserAvatars
     }
 
-    // Only the instance that wins ownership reacts to shared-engine signals —
-    // see Engine.qml's claimOwner()/releaseOwner() for why.
-    readonly property bool notifyOwner: EngineNS.Engine.claimOwner(root)
+    readonly property bool notifyOwner: root.engine.notificationOwner === root
 
-    Component.onDestruction: EngineNS.Engine.releaseOwner(root)
+    Component.onDestruction: root.engine.detachPanel(root)
 
     Connections {
         target: root.engine
@@ -419,6 +418,6 @@ PlasmoidItem {
 
     Component.onCompleted: {
         root.migrateLegacyConfig();
-        root.engine.start();
+        root.engine.attachPanel(root);
     }
 }
