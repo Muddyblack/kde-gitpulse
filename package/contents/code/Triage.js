@@ -22,10 +22,10 @@ function when(iso) {
 }
 
 /** The groups, in the order people are blocked: others first, then yourself. */
-var GROUPS = ["review", "reply", "fix", "assigned"];
+var GROUPS = ["review", "reply", "fix", "yours", "assigned", "bots"];
 
 /** What each group does when nothing else was configured. */
-var DEFAULT_ATTENTION = "review:notify,reply:notify,fix:notify,assigned:notify";
+var DEFAULT_ATTENTION = "review:notify,reply:notify,fix:notify,yours:notify,assigned:notify,bots:off";
 
 var DAY = 86400000;
 /** Entries older than this describe something nobody is waiting on any more. */
@@ -36,7 +36,7 @@ function groupOf(it) {
     case Contract.KIND.RUN:
         return "fix";
     case Contract.KIND.PULL:
-        return "review";
+        return it.yours && it.verdict && !it.reviewRequested ? "yours" : it.bot ? "bots" : "review";
     case Contract.KIND.ISSUE:
         return "assigned";
     }
@@ -49,8 +49,27 @@ function groupOf(it) {
     case "security_alert":
         return "fix";
     default:
-        return "review";
+        return it.bot ? "bots" : "review";
     }
+}
+
+/**
+ * Tells review requests from bots apart from those by people.
+ *
+ * Only the pull request says who opened it, so a notification asks there
+ * first and goes by its title while the pull request is not known yet.
+ */
+function spotBots(sections) {
+    var byBot = {};
+    (sections.pulls || []).forEach(function (it) {
+        byBot[Contract.itemKey(it)] = it.bot;
+    });
+    (sections.inbox || []).forEach(function (it) {
+        if (it.reason !== "review_requested")
+            return;
+        var known = byBot[Contract.itemKey(it)];
+        it.bot = known === undefined ? it.bot || Contract.botTitle(it.title) : known;
+    });
 }
 
 // ── attention ───────────────────────────────────────────────────────────────
@@ -149,22 +168,26 @@ function latest(key, sections) {
  * New activity brings a finished notification or pipeline back. A pull request
  * is different: its timestamp moves for every comment by anyone, so once it is
  * done it stays done until something addressed to you arrives as a
- * notification, which carries the same key.
+ * notification, which carries the same key. The exception is a pull request of
+ * your own that has moved on: being done with "changes requested" says nothing
+ * about "approved".
  */
 function held(it, ledger, now) {
     var key = Contract.itemKey(it);
     if (ledger.later[key] > now)
         return "later";
     var entry = ledger.done[key];
-    if (entry && (it.kind === Contract.KIND.PULL || it.kind === Contract.KIND.ISSUE || when(it.updatedAt) <= entry.upTo))
-        return "done";
-    return "";
+    if (!entry)
+        return "";
+    if (it.kind === Contract.KIND.PULL)
+        return (entry.verdict || "") === (it.verdict || "") ? "done" : "";
+    return it.kind === Contract.KIND.ISSUE || when(it.updatedAt) <= entry.upTo ? "done" : "";
 }
 
 /** The fields of a notification worth writing to disk. */
 function slim(it) {
     var out = {};
-    ["id", "kind", "repo", "title", "url", "subjectKey", "label", "icon", "reason", "avatarUrl", "updatedAt", "number", "detail", "threadId", "account", "provider", "host"].forEach(function (k) {
+    ["id", "kind", "repo", "title", "url", "subjectKey", "label", "icon", "reason", "avatarUrl", "updatedAt", "number", "detail", "threadId", "bot", "account", "provider", "host"].forEach(function (k) {
         out[k] = it[k];
     });
     return out;
@@ -189,6 +212,7 @@ function apply(sections, ledger, attention, now) {
             sections.inbox.push(back);
         }
     }
+    spotBots(sections);
     for (var slot in sections) {
         sections[slot].forEach(function (it) {
             var entry = ledger.opened[Contract.itemKey(it)];
@@ -210,17 +234,23 @@ function apply(sections, ledger, attention, now) {
 function forYou(sections) {
     var needs = [];
     var later = [];
+    var bots = [];
     var updates = [];
     var seen = {};
+    var once = function (list, it) {
+        var key = Contract.itemKey(it);
+        if (!seen[key])
+            list.push(it);
+        seen[key] = true;
+    };
     ["inbox", "pulls", "issues", "actions"].forEach(function (slot) {
         (sections[slot] || []).forEach(function (it) {
             if (it.counts) {
-                needs.push(it);
+                once(needs, it);
             } else if (it.held === "later" && Contract.wouldNeedYou(it)) {
-                var key = Contract.itemKey(it);
-                if (!seen[key])
-                    later.push(it);
-                seen[key] = true;
+                once(later, it);
+            } else if (it.group === "bots" && !it.held && !it.duplicate && Contract.asksYou(it)) {
+                once(bots, it);
             } else if (slot === "inbox" && it.unread && !it.held && !it.duplicate) {
                 updates.push(it);
             }
@@ -238,8 +268,14 @@ function forYou(sections) {
         }).filter(function (g) {
             return g.items.length > 0;
         }),
-        updates: updates.sort(Contract.byUpdatedDesc),
-        later: later.sort(Contract.byUpdatedDesc)
+        // Set aside by default: they never stop, and rarely mind waiting.
+        bots: bots.sort(Contract.byUpdatedDesc),
+        // GitHub also sends a notification about a review of your own pull
+        // request. The row above says the same, and says what to do.
+        updates: updates.filter(function (it) {
+            return !seen[Contract.itemKey(it)];
+        }).sort(Contract.byUpdatedDesc),
+        later: Contract.rollUp(later)
     };
 }
 

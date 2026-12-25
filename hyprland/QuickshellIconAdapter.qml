@@ -13,6 +13,8 @@ QtObject {
                 review: "pull",
                 reply: "comment",
                 fix: "crossCircle",
+                yours: "merge",
+                bots: "pull",
                 assigned: "issue"
             })[role] || role;
     }

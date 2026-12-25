@@ -15,7 +15,8 @@ public instances, GitHub Enterprise Server, a self-hosted GitLab, or any
 Forgejo or Gitea server. Add as many accounts as you like; one badge counts
 them all, and each row shows which forge it came from.
 [*] [b]For You:[/b] One short list of what is waiting for you, sorted by what it
-wants: review, reply or fix. Finish it, put it off until tomorrow, or undo.
+wants: review, reply, fix or finish. Say done, put it off until tomorrow, or
+undo. Requests from bots wait quietly in one line of their own.
 [*] [b]A Meaningful Tray Badge:[/b] The count is the length of that list, rather
 than every unread notification. You choose what belongs in it.
 [*] [b]Browse:[/b] Every notification, pull request, issue and pipeline in one

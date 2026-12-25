@@ -302,6 +302,7 @@ function pull(acct, raw) {
         number: "#" + raw.number,
         detail: raw.comments ? raw.comments + " comments" : "",
         yours: author === acct.login,
+        bot: C.isBot(author),
         draft: draft,
         merged: merged,
         assigned: assigned,

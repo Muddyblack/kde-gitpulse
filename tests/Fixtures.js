@@ -232,6 +232,36 @@ function install(core) {
             }
         })];
     pulls[0].reviewRequested = true;
+    var pull = function (id, number, repo, title, minutes, login, type) {
+        return GH.searchItem(ACC, {
+            id: id,
+            number: number,
+            title: title,
+            state: "open",
+            updated_at: iso(minutes),
+            html_url: "https://github.com/" + repo + "/pull/" + number,
+            repository_url: "https://api.github.com/repos/" + repo,
+            url: "https://api.github.com/repos/" + repo + "/issues/" + number,
+            user: {
+                login: login,
+                type: type,
+                avatar_url: "https://example.invalid/" + login + ".png"
+            },
+            assignees: [],
+            pull_request: {
+                url: "https://api.github.com/repos/" + repo + "/pulls/" + number
+            }
+        });
+    };
+    var ready = pull(22, 31, "kde/plasma-workspace", "Remember the size of a resized popup", 35, "muddyblack", "User");
+    ready.verdict = "ready";
+    ready.checksPassed = true;
+    pulls.push(ready);
+    [["Bump actions/checkout from 4 to 5", 101], ["Update dependency vite to v7", 102], ["Bump ruff from 0.12.1 to 0.13.0", 103]].forEach(function (b, i) {
+        var it = pull(b[1], b[1], "muddyblack/gitpulse", b[0], 200 + i * 60, i === 1 ? "renovate[bot]" : "dependabot[bot]", "Bot");
+        it.reviewRequested = true;
+        pulls.push(it);
+    });
 
     var issues = [GH.searchItem(ACC, {
             id: 31,

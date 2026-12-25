@@ -29,7 +29,6 @@ QtObject {
     readonly property string bringBack: qsTr("Bring back")
     readonly property string copyLink: qsTr("Copy link")
     readonly property string unsubscribe: qsTr("Unsubscribe")
-    readonly property string rerun: qsTr("Re-run")
     readonly property string repository: qsTr("Repository")
     readonly property string copied: qsTr("Copied")
     readonly property string space: qsTr("Space")
@@ -45,7 +44,11 @@ QtObject {
         case "pull_request":
             return qsTr("Open pull request");
         }
-        return item.group === "reply" ? qsTr("Open thread") : item.group === "review" ? qsTr("Open pull request") : qsTr("Open");
+        return item.group === "reply" ? qsTr("Open thread") : item.group === "review" || item.group === "bots" ? qsTr("Open pull request") : qsTr("Open");
+    }
+
+    function rerun(item) {
+        return item.also.length ? (item.also.length + 1 === 1 ? qsTr("Re-run %1 pipeline") : qsTr("Re-run all %1")).arg(item.also.length + 1) : qsTr("Re-run");
     }
 
     function openPull(number) {
@@ -77,6 +80,8 @@ QtObject {
                 review: qsTr("Review"),
                 reply: qsTr("Reply"),
                 fix: qsTr("Fix"),
+                yours: qsTr("Finish"),
+                bots: qsTr("Bots"),
                 assigned: qsTr("Assigned")
             })[id];
     }
@@ -86,6 +91,8 @@ QtObject {
                 review: qsTr("someone is waiting for your eyes"),
                 reply: qsTr("you were asked something"),
                 fix: qsTr("broken on a branch of yours"),
+                yours: qsTr("your pull requests, and it is your move"),
+                bots: qsTr("asked for by a program"),
                 assigned: qsTr("handed to you")
             })[id];
     }
@@ -103,13 +110,39 @@ QtObject {
     /** Who or what is behind an item, in the words of its group. */
     function detail(item) {
         if (item.kind === "run")
-            return item.detail;
+            return item.also.length ? qsTr("%1, %2").arg(item.detail).arg((item.also.length === 1 ? qsTr("and %1 more pipeline") : qsTr("and %1 more pipelines")).arg(item.also.length)) : item.detail;
+        if (item.group === "yours")
+            return words.standing(item);
         if (item.kind === "notification")
             return item.group === "reply" ? qsTr("mentioned you") : "";
         return item.actor;
     }
 
-    function updates(count, open) {
+    /** Where a pull request of your own stands, and so what to do with it. */
+    function standing(item) {
+        switch (item.verdict) {
+        case "ready":
+            return item.checksPassed ? qsTr("approved, checks passed") : qsTr("approved");
+        case "conflict":
+            return qsTr("approved, but it has conflicts");
+        case "changes":
+            return item.reviewer ? qsTr("%1 asked for changes").arg(item.reviewer) : qsTr("changes requested");
+        }
+        return "";
+    }
+
+    /** Why something is worth a desktop notification, in a few words. */
+    function detailForNews(item) {
+        return words.standing(item) || Fmt.reasonLabel(item.reason) || item.label;
+    }
+
+    /** The line that folds away what is not waiting. */
+    function fold(id, count, open) {
+        if (id === "bots") {
+            if (open)
+                return (count === 1 ? qsTr("Hide %1 review request from bots") : qsTr("Hide %1 review requests from bots")).arg(count);
+            return (count === 1 ? qsTr("Show %1 review request from bots") : qsTr("Show %1 review requests from bots")).arg(count);
+        }
         if (open)
             return (count === 1 ? qsTr("Hide %1 update that doesn’t need you") : qsTr("Hide %1 updates that don’t need you")).arg(count);
         return (count === 1 ? qsTr("Show %1 update that doesn’t need you") : qsTr("Show %1 updates that don’t need you")).arg(count);
@@ -152,7 +185,7 @@ QtObject {
         return {
             tone: "positive",
             title: qsTr("All clear"),
-            body: qsTr("Reviews, questions and failing runs show up here when someone is waiting on you.")
+            body: qsTr("Reviews, questions, failing runs and pull requests ready to merge show up here.")
         };
     }
 
@@ -174,6 +207,8 @@ QtObject {
             return (action.count === 1 ? qsTr("Marked %1 notification as read") : qsTr("Marked %1 notifications as read")).arg(action.count);
         case "clear":
             return (action.count === 1 ? qsTr("Cleared %1 update") : qsTr("Cleared %1 updates")).arg(action.count);
+        case "clear-bots":
+            return (action.count === 1 ? qsTr("Cleared %1 review request from bots") : qsTr("Cleared %1 review requests from bots")).arg(action.count);
         case "done":
             return qsTr("Done: %1").arg(action.title);
         case "later":

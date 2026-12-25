@@ -32,7 +32,8 @@ Item {
     readonly property string tone: ({
             review: "accent",
             reply: "neutral",
-            fix: "negative"
+            fix: "negative",
+            yours: row.item.verdict === "ready" ? "positive" : "neutral"
         })[row.item.group] || "muted"
     readonly property var acct: row.engine.accountFor(row.item.account)
     readonly property var caps: Forge.capabilities({
@@ -225,7 +226,7 @@ Item {
             TextButton {
                 visible: row.isRun && row.caps.rerun
                 theme: row.theme
-                text: row.words.rerun
+                text: row.words.rerun(row.item)
                 onClicked: row.engine.rerun(row.item)
             }
 

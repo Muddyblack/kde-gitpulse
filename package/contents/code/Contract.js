@@ -70,6 +70,14 @@ function item(spec) {
         // Pull-request and issue extras. Present on every item so a filter can
         // read them unconditionally.
         draft: !!s.draft,
+        // Opened by a program: Dependabot, Renovate and their kind.
+        bot: !!s.bot,
+        // Where a pull request of your own stands: "ready", "changes" or
+        // "conflict" when the next move is yours, "" when it is not, null when
+        // the forge could not say this time.
+        verdict: s.verdict === undefined ? "" : s.verdict,
+        checksPassed: !!s.checksPassed,
+        reviewer: s.reviewer || "",
         merged: !!s.merged,
         assigned: !!s.assigned,
         reviewRequested: !!s.reviewRequested,
@@ -84,6 +92,8 @@ function item(spec) {
         commit: s.commit || "",
         trigger: s.trigger || "",
         superseded: false,
+        // The other failed pipelines of the same push; see rollUp().
+        also: [],
         // Filled in by Triage.apply().
         group: "",
         held: "",
@@ -224,15 +234,18 @@ function needsYou(it) {
 
 /** The same question, leaving aside whether it was finished or put off here. */
 function wouldNeedYou(it) {
-    if (it.attention === "off")
-        return false;
+    return it.attention !== "off" && asksYou(it);
+}
+
+/** Whether it is about you at all, before your settings have their say. */
+function asksYou(it) {
     switch (it.kind) {
     case KIND.NOTIFICATION:
         return (it.unread || it.waiting) && !!NEEDS_YOU_REASONS[it.reason];
     case KIND.RUN:
         return it.tone === "negative" && it.yours && !it.superseded;
     case KIND.PULL:
-        return !!it.reviewRequested;
+        return !!it.reviewRequested || (it.yours && !!it.verdict);
     default:
         // Assigned issues are tracked but never inflate the badge: the badge
         // means "someone is blocked on you", and an open issue is not that.
@@ -271,7 +284,72 @@ function dedupe(sections) {
             }
         });
     });
+    rollUp((sections.actions || []).filter(function (it) {
+        return it.counts;
+    })).forEach(function (lead) {
+        lead.also.forEach(function (it) {
+            it.counts = false;
+            it.duplicate = true;
+        });
+    });
     return sections;
+}
+
+/** The push a failed pipeline belongs to, or "" when the forge did not say. */
+function pushKey(it) {
+    return it.kind === KIND.RUN && it.commit ? ["push", it.account, it.repo, it.commit].join("|") : "";
+}
+
+/**
+ * One broken push is one thing to fix, however many pipelines noticed.
+ *
+ * Returns `items` with pipelines of the same commit folded into the newest of
+ * them, as `also`.
+ */
+function rollUp(items) {
+    var leads = {};
+    return items.slice().sort(byUpdatedDesc).filter(function (it) {
+        var key = pushKey(it);
+        it.also = [];
+        if (key && leads[key]) {
+            leads[key].also.push(it);
+            return false;
+        }
+        if (key)
+            leads[key] = it;
+        return true;
+    });
+}
+
+/** An item and whatever was folded into it. */
+function whole(it) {
+    return [it].concat(it.also || []);
+}
+
+/**
+ * What makes something news. Coarser than itemKey() for a push, where the
+ * second failing pipeline says nothing new, and finer for a pull request of
+ * yours, where "approved" does after "changes requested".
+ */
+function newsKey(it) {
+    return pushKey(it) || itemKey(it) + (it.kind === KIND.PULL && it.verdict ? "|" + it.verdict : "");
+}
+
+var BOTS = /^(dependabot|renovate|renovate-bot|github-actions|snyk-bot|greenkeeper|mergify|pre-commit-ci|allcontributors|imgbot)$/i;
+
+/** Whether an account is a program, going by its name and what the forge says. */
+function isBot(login, type) {
+    return type === "Bot" || /\[bot\]$/.test(login || "") || BOTS.test(login || "") || /^(project|group)_\d+_bot/.test(login || "");
+}
+
+/**
+ * Whether a title is one dependency bots write.
+ *
+ * A notification does not name the author of its pull request. Until the pull
+ * request itself has been seen, this is the only hint there is.
+ */
+function botTitle(title) {
+    return /^((build|chore|fix)\(deps(-dev)?\)!?: )?(bump \S.* from \S+ to \S+|bump the .+ group|update (dependency|module|rust crate|helm release) \S+ to v?\d|update \S+ (action|docker tag|digest) to \S+)/i.test(title || "");
 }
 
 function countNeeds(items) {

@@ -166,9 +166,11 @@ function _search(acct, query, cb) {
     return Http.request(_get(acct, "/search/issues" + q), cb);
 }
 
-// The search API does not carry diff sizes, so they are fetched in one extra
-// GraphQL round trip keyed by the node ids search already handed us.
+// The search API carries neither diff sizes nor where a pull request stands, so
+// both are fetched in one extra GraphQL round trip keyed by the node ids search
+// already handed us. Servers too old for the second part still answer the first.
 var DIFF_QUERY = "query($ids:[ID!]!){nodes(ids:$ids){... on PullRequest{id additions deletions}}}";
+var PULL_QUERY = "query($ids:[ID!]!){nodes(ids:$ids){... on PullRequest{id additions deletions isDraft mergeable reviewDecision" + " autoMergeRequest{enabledAt}" + " latestOpinionatedReviews(first:20,writersOnly:true){nodes{state submittedAt author{login}}}" + " commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}}}}}";
 
 // `nodes(ids:)` refuses more than 100 ids; past that the whole query errors and
 // every badge disappears at once, so cap it and let the tail go unbadged.
@@ -208,6 +210,69 @@ function applyDiffStats(pulls, nodes) {
         applied++;
     });
     return applied;
+}
+
+/**
+ * Whose move it is on a pull request of your own.
+ *
+ * "changes" ends with your next commit, not with the reviewer's next look:
+ * from then on they are the one who is waited for. "ready" needs an approval by
+ * someone who may merge, and nothing in the way that is not yours to clear. A
+ * pull request that merges by itself never asks.
+ */
+function standing(node) {
+    var out = {
+        verdict: "",
+        checksPassed: false,
+        reviewer: ""
+    };
+    var head = (((node.commits || {}).nodes || [])[0] || {}).commit || {};
+    var checks = (head.statusCheckRollup || {}).state || "";
+    out.checksPassed = checks === "SUCCESS";
+    if (node.isDraft)
+        return out;
+    var reviews = ((node.latestOpinionatedReviews || {}).nodes || []).filter(Boolean);
+    var against = reviews.filter(function (r) {
+        return r.state === "CHANGES_REQUESTED";
+    });
+    var open = against.filter(function (r) {
+        return (Date.parse(r.submittedAt) || 0) > (Date.parse(head.committedDate) || 0);
+    });
+    if (open.length) {
+        out.verdict = "changes";
+        out.reviewer = (open[0].author || {}).login || "";
+        return out;
+    }
+    var approved = !against.length && node.reviewDecision !== "REVIEW_REQUIRED" && node.reviewDecision !== "CHANGES_REQUESTED" && (node.reviewDecision === "APPROVED" || reviews.some(function (r) {
+        return r.state === "APPROVED";
+    }));
+    if (!approved)
+        return out;
+    if (node.mergeable === "CONFLICTING")
+        out.verdict = "conflict";
+    else if (!node.autoMergeRequest && (checks === "" || checks === "SUCCESS"))
+        out.verdict = "ready";
+    return out;
+}
+
+/** Fold standing() onto the user's own pulls; null where there is no answer. */
+function applyStanding(pulls, nodes) {
+    var byNodeId = {};
+    (nodes || []).forEach(function (node) {
+        if (node && node.id && node.commits)
+            byNodeId[node.id] = node;
+    });
+    (pulls || []).forEach(function (p) {
+        if (!p.yours)
+            return;
+        var node = byNodeId[p.raw && p.raw.node_id];
+        var now = node ? standing(node) : {
+            verdict: null
+        };
+        p.verdict = now.verdict;
+        p.checksPassed = !!now.checksPassed;
+        p.reviewer = now.reviewer || "";
+    });
 }
 
 function work(acct, opts, cb) {
@@ -301,13 +366,24 @@ function work(acct, opts, cb) {
             return;
         }
 
-        _graphql(acct, DIFF_QUERY, {
-            ids: nodeIds
-        }, function (gqlRes) {
+        var ask = function (query, answered) {
+            _graphql(acct, query, {
+                ids: nodeIds
+            }, answered);
+        };
+        ask(PULL_QUERY, function (gqlRes) {
             var payload = graphqlPayload(gqlRes);
-            if (payload)
-                applyDiffStats(pulls, payload.nodes);
-            finish();
+            applyStanding(pulls, payload && payload.nodes);
+            if (payload || gqlRes.status !== 200) {
+                applyDiffStats(pulls, payload && payload.nodes);
+                finish();
+                return;
+            }
+            ask(DIFF_QUERY, function (plain) {
+                var sizes = graphqlPayload(plain);
+                applyDiffStats(pulls, sizes && sizes.nodes);
+                finish();
+            });
         });
     });
 }
@@ -339,6 +415,7 @@ function searchItem(acct, raw) {
             number: "#" + raw.number,
             detail: raw.comments ? raw.comments + " comments" : "",
             yours: author === acct.login,
+            bot: C.isBot(author, raw.user && raw.user.type),
             draft: draft,
             merged: merged,
             assigned: assigned,
@@ -588,6 +665,11 @@ function profileNode(payload) {
     return d.viewer || d.user || null;
 }
 
+/** One field the token may not read is no reason to drop the others. */
+function answeredInPart(payload) {
+    return !!payload.data && (payload.data.nodes || []).some(Boolean);
+}
+
 function _graphql(acct, query, variables, cb) {
     return Http.request({
         url: graphqlUrl(acct),
@@ -602,7 +684,7 @@ function _graphql(acct, query, variables, cb) {
     }, function (res) {
         // GraphQL answers 200 even when it refuses, so unwrap the envelope and
         // translate it into the same error vocabulary as the REST calls.
-        if (res.ok && res.data && res.data.errors && res.data.errors.length && !profileNode(res.data)) {
+        if (res.ok && res.data && res.data.errors && res.data.errors.length && !profileNode(res.data) && !answeredInPart(res.data)) {
             var first = res.data.errors[0] || {};
             var type = String(first.type || "");
             res.ok = false;

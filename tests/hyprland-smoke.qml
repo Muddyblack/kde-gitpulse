@@ -133,11 +133,16 @@ Item {
             label: "you-updates",
             tab: "you",
             apply: v => {
-                v.updatesOpen = true;
+                v.openFold = "updates";
                 core.later(v.rows[3]);
                 core.settle();
                 core.opened(v.rows[0]);
             }
+        },
+        {
+            label: "you-bots",
+            tab: "you",
+            apply: v => v.openFold = "bots"
         },
         {
             label: "you-undo",

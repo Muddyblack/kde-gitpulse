@@ -346,6 +346,7 @@ function mergeRequest(acct, raw) {
         number: "!" + raw.iid,
         detail: raw.user_notes_count ? raw.user_notes_count + " comments" : (raw.source_branch || ""),
         yours: author === acct.login,
+        bot: C.isBot(author),
         draft: draft,
         merged: merged,
         assigned: assigned,

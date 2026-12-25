@@ -19,6 +19,8 @@ QtObject {
                 review: "vcs-merge-request",
                 reply: "dialog-messages",
                 fix: "dialog-error",
+                yours: "vcs-merge",
+                bots: "vcs-merge-request",
                 assigned: "view-task"
             })[role] || role;
     }

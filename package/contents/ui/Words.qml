@@ -29,7 +29,6 @@ QtObject {
     readonly property string bringBack: i18n("Bring back")
     readonly property string copyLink: i18n("Copy link")
     readonly property string unsubscribe: i18n("Unsubscribe")
-    readonly property string rerun: i18n("Re-run")
     readonly property string repository: i18n("Repository")
     readonly property string copied: i18n("Copied")
     readonly property string space: i18n("Space")
@@ -45,7 +44,11 @@ QtObject {
         case "pull_request":
             return i18n("Open pull request");
         }
-        return item.group === "reply" ? i18n("Open thread") : item.group === "review" ? i18n("Open pull request") : i18n("Open");
+        return item.group === "reply" ? i18n("Open thread") : item.group === "review" || item.group === "bots" ? i18n("Open pull request") : i18n("Open");
+    }
+
+    function rerun(item) {
+        return item.also.length ? i18np("Re-run %1 pipeline", "Re-run all %1", item.also.length + 1) : i18n("Re-run");
     }
 
     function openPull(number) {
@@ -77,6 +80,8 @@ QtObject {
                 review: i18n("Review"),
                 reply: i18n("Reply"),
                 fix: i18n("Fix"),
+                yours: i18n("Finish"),
+                bots: i18n("Bots"),
                 assigned: i18n("Assigned")
             })[id];
     }
@@ -86,6 +91,8 @@ QtObject {
                 review: i18n("someone is waiting for your eyes"),
                 reply: i18n("you were asked something"),
                 fix: i18n("broken on a branch of yours"),
+                yours: i18n("your pull requests, and it is your move"),
+                bots: i18n("asked for by a program"),
                 assigned: i18n("handed to you")
             })[id];
     }
@@ -103,13 +110,39 @@ QtObject {
     /** Who or what is behind an item, in the words of its group. */
     function detail(item) {
         if (item.kind === "run")
-            return item.detail;
+            return item.also.length ? i18n("%1, %2", item.detail, i18np("and %1 more pipeline", "and %1 more pipelines", item.also.length)) : item.detail;
+        if (item.group === "yours")
+            return words.standing(item);
         if (item.kind === "notification")
             return item.group === "reply" ? i18n("mentioned you") : "";
         return item.actor;
     }
 
-    function updates(count, open) {
+    /** Where a pull request of your own stands, and so what to do with it. */
+    function standing(item) {
+        switch (item.verdict) {
+        case "ready":
+            return item.checksPassed ? i18n("approved, checks passed") : i18n("approved");
+        case "conflict":
+            return i18n("approved, but it has conflicts");
+        case "changes":
+            return item.reviewer ? i18n("%1 asked for changes", item.reviewer) : i18n("changes requested");
+        }
+        return "";
+    }
+
+    /** Why something is worth a desktop notification, in a few words. */
+    function detailForNews(item) {
+        return words.standing(item) || Fmt.reasonLabel(item.reason) || item.label;
+    }
+
+    /** The line that folds away what is not waiting. */
+    function fold(id, count, open) {
+        if (id === "bots") {
+            if (open)
+                return i18np("Hide %1 review request from bots", "Hide %1 review requests from bots", count);
+            return i18np("Show %1 review request from bots", "Show %1 review requests from bots", count);
+        }
         if (open)
             return i18np("Hide %1 update that doesn’t need you", "Hide %1 updates that don’t need you", count);
         return i18np("Show %1 update that doesn’t need you", "Show %1 updates that don’t need you", count);
@@ -152,7 +185,7 @@ QtObject {
         return {
             tone: "positive",
             title: i18n("All clear"),
-            body: i18n("Reviews, questions and failing runs show up here when someone is waiting on you.")
+            body: i18n("Reviews, questions, failing runs and pull requests ready to merge show up here.")
         };
     }
 
@@ -174,6 +207,8 @@ QtObject {
             return i18np("Marked %1 notification as read", "Marked %1 notifications as read", action.count);
         case "clear":
             return i18np("Cleared %1 update", "Cleared %1 updates", action.count);
+        case "clear-bots":
+            return i18np("Cleared %1 review request from bots", "Cleared %1 review requests from bots", action.count);
         case "done":
             return i18n("Done: %1", action.title);
         case "later":

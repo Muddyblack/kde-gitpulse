@@ -387,7 +387,7 @@ PlasmoidItem {
             return;
         notifier.pendingItems = items;
         if (items.length === 1) {
-            notifier.title = i18n("%1 · %2", items[0].repo, Fmt.reasonLabel(items[0].reason) || items[0].label);
+            notifier.title = i18n("%1 · %2", items[0].repo, root.words.detailForNews(items[0]));
             notifier.text = items[0].title;
             notifier.pendingUrl = items[0].url;
         } else {

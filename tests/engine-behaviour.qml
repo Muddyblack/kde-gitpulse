@@ -181,6 +181,132 @@ QtObject {
         return it;
     }
 
+    /** A pull request of the user's own, as `node` describes its standing. */
+    function mine(acct, id, minutesAgo, node) {
+        var it = suite.asked(acct, id, minutesAgo);
+        it.reviewRequested = false;
+        it.yours = true;
+        it.raw.node_id = "N" + id;
+        if (node)
+            node.id = "N" + id;
+        GH.applyStanding([it], node ? [node] : null);
+        return it;
+    }
+
+    /** What GitHub answers about a pull request with one review on one commit. */
+    function review(state, extra) {
+        var node = {
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            reviewDecision: state === "APPROVED" ? "APPROVED" : "CHANGES_REQUESTED",
+            autoMergeRequest: null,
+            latestOpinionatedReviews: {
+                nodes: [
+                    {
+                        state: state,
+                        submittedAt: "2026-01-02T00:00:00Z",
+                        author: {
+                            login: "anna"
+                        }
+                    }
+                ]
+            },
+            commits: {
+                nodes: [
+                    {
+                        commit: {
+                            committedDate: "2026-01-01T00:00:00Z",
+                            statusCheckRollup: {
+                                state: "SUCCESS"
+                            }
+                        }
+                    }
+                ]
+            }
+        };
+        for (var k in extra || {})
+            node[k] = extra[k];
+        return node;
+    }
+
+    function calmSuite(a) {
+        var e = suite.engine;
+        var bot = function (id, minutesAgo) {
+            var it = suite.asked(a, id, minutesAgo);
+            it.bot = true;
+            return it;
+        };
+
+        describe("Bots wait in a line of their own");
+        signIn([a]);
+        work([]);
+        work([asked(a, "1", 5), bot("2", 4), bot("3", 3)]);
+        eq("people are asked for, bots are not", [shown(), e.badge.needsYou], ["review: thread 1", 1]);
+        eq("and nobody is told about a bot", suite.arrivals.map(l => l.map(i => i.title)), [["thread 1"]]);
+        eq("they are still there", e.forYou.bots.map(i => i.title), ["thread 3", "thread 2"]);
+        poll([good([note(a, "2", "review_requested", 4)])]);
+        eq("their notification belongs to the pull request", [e.forYou.count, e.forYou.bots.length, e.forYou.updates.length], [1, 2, 0]);
+        e.undoWindowSec = 6;
+        e.clearBots();
+        eq("one click clears them", [e.forYou.bots.length, e.forYou.updates.length, e.forYou.count, e.pendingAction.count], [0, 0, 1, 2]);
+        e.undo();
+        eq("and undo brings them back", e.forYou.bots.length, 2);
+        e.attention = "bots:notify";
+        eq("whoever wants them in the list can have them", shown(), "review: thread 1 | bots: thread 3, thread 2");
+        e.attention = "";
+        signIn([a]);
+        var early = note(a, "9", "review_requested", 4);
+        early.title = "Bump lodash from 4.17.20 to 4.17.21";
+        poll([good([early])]);
+        eq("a bot is known by its title until the pull request arrives", [e.forYou.count, e.forYou.bots.length], [0, 1]);
+        work([asked(a, "9", 4)]);
+        eq("and the pull request has the last word", [e.forYou.count, e.forYou.bots.length], [1, 0]);
+
+        describe("Your own pull requests");
+        signIn([a]);
+        work([mine(a, "1", 9, review("COMMENTED", {
+                reviewDecision: "REVIEW_REQUIRED"
+            }))]);
+        eq("one that waits for others is not on the list", e.forYou.count, 0);
+        work([mine(a, "1", 8, review("CHANGES_REQUESTED"))]);
+        eq("one with changes requested is", [shown(), suite.arrivals.length], ["yours: thread 1", 1]);
+        work([mine(a, "1", 7, null)]);
+        eq("no answer leaves it as it was", [shown(), suite.arrivals.length], ["yours: thread 1", 1]);
+        e.done(find("thread 1"));
+        eq("done takes it off", e.forYou.count, 0);
+        work([mine(a, "1", 6, review("APPROVED"))]);
+        eq("an approval is news again", [shown(), suite.arrivals.length], ["yours: thread 1", 2]);
+        poll([good([note(a, "1", "author", 6)])]);
+        eq("GitHub's own notification about it is not repeated", [e.forYou.count, e.forYou.updates.length], [1, 0]);
+        work([]);
+        eq("merged, it leaves by itself", e.forYou.count, 0);
+
+        describe("One broken push");
+        signIn([a]);
+        runs([]);
+        var push = {
+            head_sha: "abc"
+        };
+        var red = (id, workflow, minutesAgo) => failure(a, id, minutesAgo, Object.assign({
+                workflow_id: workflow,
+                name: "ci " + workflow
+            }, push));
+        runs([red(1, 1, 9)]);
+        runs([red(1, 1, 9), red(2, 2, 8), red(3, 3, 7)]);
+        eq("is one row", [shown(), e.badge.needsYou], ["fix: ci 3", 1]);
+        eq("which knows about the rest", e.forYou.groups[0].items[0].also.map(i => i.title), ["ci 2", "ci 1"]);
+        eq("and one notification", suite.arrivals.length, 1);
+        e.later(e.forYou.groups[0].items[0]);
+        eq("put off as one", [e.forYou.count, e.forYou.later.length], [0, 1]);
+        e.bringBack(e.forYou.later[0]);
+        e.done(e.forYou.groups[0].items[0]);
+        eq("and finished as one", [e.forYou.count, e.forYou.later.length], [0, 0]);
+        e.undo();
+        eq("with one undo", [e.forYou.count, e.forYou.groups[0].items[0].also.length], [1, 2]);
+        e._clearPending();
+        e.undoWindowSec = 0;
+    }
+
     function pollSource(refresh, answer) {
         suite.engine._fanOutCall = done => done(answer);
         refresh();
@@ -303,7 +429,9 @@ QtObject {
             review: "notify",
             reply: "count",
             fix: "off",
-            assigned: "notify"
+            yours: "notify",
+            assigned: "notify",
+            bots: "off"
         });
 
         describe("Muting from the popup");
@@ -421,6 +549,7 @@ QtObject {
         eq("is when the popup was last closed", Date.now() - e.lastLookedMs < 1000, true);
 
         forYouSuite(a, b);
+        calmSuite(a);
 
         describe("A server nobody answers");
         signIn([a]);

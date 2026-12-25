@@ -427,6 +427,94 @@ QtObject {
         ]);
         eq("a node without counts stays null", noCounts.additions, null);
 
+        describe("GitHub: where your pull request stands");
+        var stand = function (over, commit) {
+            var node = {
+                isDraft: false,
+                mergeable: "MERGEABLE",
+                reviewDecision: "APPROVED",
+                autoMergeRequest: null,
+                latestOpinionatedReviews: {
+                    nodes: [
+                        {
+                            state: "APPROVED",
+                            submittedAt: "2026-01-02T00:00:00Z",
+                            author: {
+                                login: "anna"
+                            }
+                        }
+                    ]
+                },
+                commits: {
+                    nodes: [
+                        {
+                            commit: Object.assign({
+                                committedDate: "2026-01-01T00:00:00Z",
+                                statusCheckRollup: {
+                                    state: "SUCCESS"
+                                }
+                            }, commit)
+                        }
+                    ]
+                }
+            };
+            return GH.standing(Object.assign(node, over));
+        };
+        var against = {
+            reviewDecision: "CHANGES_REQUESTED",
+            latestOpinionatedReviews: {
+                nodes: [
+                    {
+                        state: "CHANGES_REQUESTED",
+                        submittedAt: "2026-01-02T00:00:00Z",
+                        author: {
+                            login: "anna"
+                        }
+                    }
+                ]
+            }
+        };
+        eq("approved and green is ready", stand({}).verdict + stand({}).checksPassed, "readytrue");
+        eq("approved without any checks is ready", stand({}, {
+            statusCheckRollup: null
+        }).verdict, "ready");
+        eq("not while checks run", stand({}, {
+            statusCheckRollup: {
+                state: "PENDING"
+            }
+        }).verdict, "");
+        eq("not as a draft", stand({
+            isDraft: true
+        }).verdict, "");
+        eq("not when it merges by itself", stand({
+            autoMergeRequest: {
+                enabledAt: "2026-01-02T00:00:00Z"
+            }
+        }).verdict, "");
+        eq("not while another review is required", stand({
+            reviewDecision: "REVIEW_REQUIRED"
+        }).verdict, "");
+        eq("an approval counts where none is required", stand({
+            reviewDecision: null
+        }).verdict, "ready");
+        eq("conflicts are yours to solve", stand({
+            mergeable: "CONFLICTING"
+        }).verdict, "conflict");
+        eq("changes requested, and by whom", stand(against).verdict + " " + stand(against).reviewer, "changes anna");
+        eq("until you pushed an answer", stand(against, {
+            committedDate: "2026-01-03T00:00:00Z"
+        }).verdict, "");
+        eq("a node with nothing in it asks for nothing", GH.standing({}).verdict, "");
+
+        describe("Bots");
+        eq("by suffix", Contract.isBot("renovate[bot]"), true);
+        eq("by type", Contract.isBot("deploy", "Bot"), true);
+        eq("by name", Contract.isBot("Dependabot"), true);
+        eq("by GitLab's access tokens", Contract.isBot("project_12_bot_ab"), true);
+        eq("a person with a botty name is a person", Contract.isBot("abbott") || Contract.isBot("botanist"), false);
+        eq("titles bots write", ["Bump lodash from 4.17.20 to 4.17.21", "build(deps): bump the npm group with 3 updates", "chore(deps): update dependency vite to v6", "Update module golang.org/x/net to v0.40"].every(Contract.botTitle), true);
+        eq("titles people write", ["Bump the tray icon size", "Update dependency docs", "Fix update module loading"].some(Contract.botTitle), false);
+
         var many = [];
         for (var d = 0; d < 130; d++)
             many.push(withNode("PR_n" + d));

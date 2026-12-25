@@ -26,7 +26,18 @@ FocusScope {
     property string currentKey: ""
     property int currentIndex: 0
     property string expandedKey: ""
-    property bool updatesOpen: false
+    /** Which of the lines at the bottom is unfolded: "bots", "updates" or "". */
+    property string openFold: ""
+    readonly property var folds: [
+        {
+            id: "bots",
+            items: view.list.bots
+        },
+        {
+            id: "updates",
+            items: view.list.updates
+        }
+    ].filter(f => f.items.length > 0)
 
     readonly property var current: view.rows[view.currentIndex] || null
 
@@ -82,6 +93,14 @@ FocusScope {
             view.reveal(revealSoon.row);
             revealSoon.row = null;
         }
+    }
+
+    /** Clearing one line brings up the undo bar, right where the next one is. */
+    Timer {
+        id: endSoon
+
+        interval: 16
+        onTriggered: flick.contentY = Math.max(0, flick.contentHeight - flick.height)
     }
 
     signal revealCurrent
@@ -290,7 +309,7 @@ FocusScope {
 
             // ── not waiting ─────────────────────────────────────────────────
             Item {
-                visible: view.list.updates.length > 0 || view.list.later.length > 0
+                visible: view.folds.length > 0 || view.list.later.length > 0
                 width: content.width
                 height: view.theme.fontSize
 
@@ -303,106 +322,136 @@ FocusScope {
                 }
             }
 
-            RowLayout {
-                visible: view.list.updates.length > 0
-                x: view.theme.fontSize
-                width: content.width - x * 2
-
-                Text {
-                    id: fold
-
-                    Layout.fillWidth: true
-                    text: view.words.updates(view.list.updates.length, view.updatesOpen)
-                    color: foldArea.containsMouse || fold.activeFocus ? view.theme.text : view.theme.textDim
-                    font.pixelSize: view.theme.fontSize
-                    elide: Text.ElideRight
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: text
-                    Accessible.onPressAction: view.updatesOpen = !view.updatesOpen
-                    Keys.onReturnPressed: view.updatesOpen = !view.updatesOpen
-                    Keys.onSpacePressed: view.updatesOpen = !view.updatesOpen
-
-                    MouseArea {
-                        id: foldArea
-
-                        anchors.fill: parent
-                        anchors.topMargin: -view.theme.fontSize / 2
-                        anchors.bottomMargin: -view.theme.fontSize / 2
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: view.updatesOpen = !view.updatesOpen
-                    }
-                }
-
-                TextButton {
-                    theme: view.theme
-                    quiet: true
-                    text: view.words.clear
-                    onClicked: view.engine.clearUpdates()
-                }
-            }
-
             Repeater {
-                model: view.updatesOpen ? view.list.updates : []
+                model: view.folds
 
-                delegate: Item {
-                    id: update
+                delegate: Column {
+                    id: section
 
                     required property var modelData
 
-                    x: Math.round(view.theme.fontSize / 2)
-                    width: content.width - x * 2
-                    height: updateBody.implicitHeight + view.theme.fontSize * 0.7
+                    readonly property bool open: view.openFold === section.modelData.id
 
-                    Accessible.role: Accessible.ListItem
-                    Accessible.name: update.modelData.title
-                    Accessible.onPressAction: view.open(update.modelData, false)
-
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: view.theme.radiusSmall
-                        color: updateArea.containsMouse ? view.theme.track : "transparent"
+                    function toggle() {
+                        view.openFold = section.open ? "" : section.modelData.id;
                     }
 
-                    MouseArea {
-                        id: updateArea
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: event => {
-                            if (event.button === Qt.MiddleButton)
-                                view.engine.markRead(update.modelData);
-                            else
-                                view.open(update.modelData, (event.modifiers & Qt.ControlModifier) !== 0);
-                        }
+                    function drop(item) {
+                        if (section.modelData.id === "bots")
+                            view.engine.done(item);
+                        else
+                            view.engine.markRead(item);
                     }
 
-                    Column {
-                        id: updateBody
+                    width: content.width
 
-                        anchors.verticalCenter: parent.verticalCenter
-                        x: Math.round(view.theme.fontSize / 2)
-                        width: parent.width - x * 2
+                    RowLayout {
+                        x: view.theme.fontSize
+                        width: content.width - x * 2
 
                         Text {
-                            width: parent.width
-                            text: update.modelData.title
-                            textFormat: Text.PlainText
-                            color: view.theme.text
+                            id: fold
+
+                            Layout.fillWidth: true
+                            text: view.words.fold(section.modelData.id, section.modelData.items.length, section.open)
+                            color: foldArea.containsMouse || fold.activeFocus ? view.theme.text : view.theme.textDim
                             font.pixelSize: view.theme.fontSize
                             elide: Text.ElideRight
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.Button
+                            Accessible.name: text
+                            Accessible.onPressAction: section.toggle()
+                            Keys.onReturnPressed: section.toggle()
+                            Keys.onSpacePressed: section.toggle()
+
+                            MouseArea {
+                                id: foldArea
+
+                                anchors.fill: parent
+                                anchors.topMargin: -view.theme.fontSize / 2
+                                anchors.bottomMargin: -view.theme.fontSize / 2
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: section.toggle()
+                            }
                         }
 
-                        Text {
-                            width: parent.width
-                            text: [update.modelData.repo, update.modelData.label, Fmt.since(update.modelData.updatedAt)].filter(s => s).join(" · ")
-                            textFormat: Text.PlainText
-                            color: view.theme.textDim
-                            font.pixelSize: view.theme.captionSize
-                            elide: Text.ElideRight
+                        TextButton {
+                            theme: view.theme
+                            quiet: true
+                            text: view.words.clear
+                            onClicked: {
+                                endSoon.restart();
+                                if (section.modelData.id === "bots")
+                                    view.engine.clearBots();
+                                else
+                                    view.engine.clearUpdates();
+                            }
+                        }
+                    }
+
+                    Repeater {
+                        model: section.open ? section.modelData.items : []
+
+                        delegate: Item {
+                            id: update
+
+                            required property var modelData
+
+                            x: Math.round(view.theme.fontSize / 2)
+                            width: content.width - x * 2
+                            height: updateBody.implicitHeight + view.theme.fontSize * 0.7
+
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: update.modelData.title
+                            Accessible.onPressAction: view.open(update.modelData, false)
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: view.theme.radiusSmall
+                                color: updateArea.containsMouse ? view.theme.track : "transparent"
+                            }
+
+                            MouseArea {
+                                id: updateArea
+
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: event => {
+                                    if (event.button === Qt.MiddleButton)
+                                        section.drop(update.modelData);
+                                    else
+                                        view.open(update.modelData, (event.modifiers & Qt.ControlModifier) !== 0);
+                                }
+                            }
+
+                            Column {
+                                id: updateBody
+
+                                anchors.verticalCenter: parent.verticalCenter
+                                x: Math.round(view.theme.fontSize / 2)
+                                width: parent.width - x * 2
+
+                                Text {
+                                    width: parent.width
+                                    text: update.modelData.title
+                                    textFormat: Text.PlainText
+                                    color: view.theme.text
+                                    font.pixelSize: view.theme.fontSize
+                                    elide: Text.ElideRight
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    text: [update.modelData.repo, section.modelData.id === "bots" ? update.modelData.actor : update.modelData.label, Fmt.since(update.modelData.updatedAt)].filter(s => s).join(" · ")
+                                    textFormat: Text.PlainText
+                                    color: view.theme.textDim
+                                    font.pixelSize: view.theme.captionSize
+                                    elide: Text.ElideRight
+                                }
+                            }
                         }
                     }
                 }

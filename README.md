@@ -84,7 +84,7 @@ status page are GitHub-only, and Forgejo has no API for re-running a workflow.
 
 | Tab | What it shows |
 | --- | --- |
-| **For you** | What is waiting for you, in four groups: **Review**, **Reply**, **Fix** and newly **Assigned** |
+| **For you** | What is waiting for you, sorted by what it wants: **Review**, **Reply**, **Fix**, **Finish** and newly **Assigned** |
 | **Browse** | Every notification, pull request, issue and pipeline, with search, filters and grouping by repository |
 | **Profile** | Stats, a contribution heatmap in your accent colour, an hour-of-day commit dial, language mix; next to it Copilot and GitHub service health |
 
@@ -102,14 +102,28 @@ review or say Done, so nothing slips away because you had a quick look.
 Notifications that do not need you wait in one line at the bottom and clear
 together. What you set aside is remembered on this computer.
 
+**Finish** holds your own pull requests when the next move is yours: approved
+and ready to merge, approved but in conflict, or changes requested that you have
+not pushed an answer to. It stays quiet while others are at it, for drafts, and
+for anything that merges by itself. This needs GitHub; GitLab and Forgejo pull
+requests of your own stay under Browse.
+
+Review requests from Dependabot, Renovate and other bots do not count and do not
+notify. They wait in one line at the bottom, and **Clear** finishes all of them.
+If you do want them in the list, tick **A bot asks for your review** in the
+settings.
+
+One push that breaks five pipelines is one row and one notification, and
+**Re-run all** covers the five.
+
 When GitHub itself has trouble with Actions, the **Fix** group says so before
 you go looking for a mistake that is not yours.
 
 ### The badge means one thing
 
 The tray count is **the number of rows in For you**, not "unread": review
-requests, mentions, team mentions, security alerts, failing runs on your
-branches and new assignments. Which of these belong there, and which may send a
+requests by people, mentions, team mentions, security alerts, failing runs on
+your branches, your own pull requests that wait for you, and new assignments. Which of these belong there, and which may send a
 desktop notification, is your choice under **Behaviour ▸ What needs you**.
 
 De-duplication means a `review_requested` notification and the pull

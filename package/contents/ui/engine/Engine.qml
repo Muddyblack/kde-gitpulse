@@ -655,6 +655,19 @@ QtObject {
         });
     }
 
+    /**
+     * A pull request nobody could tell the standing of keeps the last one, so
+     * a hiccup does not take the row away and announce it again a minute later.
+     */
+    function _keepStanding(it, before) {
+        if (it.verdict !== null)
+            return it;
+        it.verdict = before ? before.verdict : "";
+        it.checksPassed = !!before && before.checksPassed;
+        it.reviewer = before ? before.reviewer : "";
+        return it;
+    }
+
     function refreshSearch() {
         if (!engine.pullsEnabled && !engine.issuesEnabled)
             return;
@@ -669,10 +682,12 @@ QtObject {
                 return;
             var pulls = engine._carry(engine._raw.pulls, list, results, data => data.pulls || []);
             var issues = engine._carry(engine._raw.issues, list, results, data => data.issues || []);
+            var known = {};
+            engine._raw.pulls.forEach(it => known[it.id] = it);
             results.forEach(function (res) {
                 if (!engine._usable(res))
                     return;
-                pulls = pulls.concat(res.data.pulls || []);
+                pulls = pulls.concat((res.data.pulls || []).map(it => engine._keepStanding(it, known[it.id])));
                 issues = issues.concat(res.data.issues || []);
             });
 
@@ -1033,7 +1048,7 @@ QtObject {
         var acct = item ? engine.accountFor(item.account) : null;
         if (!acct || !item.threadId || !Forge.capabilities(acct).unsubscribe)
             return;
-        engine._finish("unsubscribe", item, function () {
+        engine._finish("unsubscribe", [item], function () {
             Forge.unsubscribe(acct, item, function (res) {
                 if (res.ok)
                     engine._tellRead(engine._threadsOf(item));
@@ -1053,14 +1068,20 @@ QtObject {
         var acct = item ? engine.accountFor(item.account) : null;
         if (!acct || item.kind !== Contract.KIND.RUN || !Forge.capabilities(acct).rerun)
             return;
-        engine._finish("rerun", item, function () {
-            Forge.rerun(acct, item, function (res) {
-                if (res.ok)
-                    engine.refreshActions();
-                else
-                    engine._takeBack(item, "rerun", res);
+        var queue = Contract.whole(item);
+        var step = function () {
+            var run = queue.shift();
+            if (!run) {
+                engine.refreshActions();
+                return;
+            }
+            Forge.rerun(acct, run, function (res) {
+                if (!res.ok)
+                    engine._takeBack(run, "rerun", res);
+                step();
             });
-        });
+        };
+        engine._finish("rerun", Contract.whole(item), step);
     }
 
     // ── for you ─────────────────────────────────────────────────────────────
@@ -1103,7 +1124,7 @@ QtObject {
         if (!item)
             return;
         var threads = engine._threadsOf(item);
-        engine._finish("done", item, () => engine._tellRead(threads));
+        engine._finish("done", Contract.whole(item), () => engine._tellRead(threads));
     }
 
     /** Out of sight until tomorrow morning. */
@@ -1112,7 +1133,7 @@ QtObject {
             return;
         var before = engine._ledger;
         var next = Triage.copy(before);
-        next.later[Contract.itemKey(item)] = Triage.tomorrow(Date.now());
+        Contract.whole(item).forEach(it => next.later[Contract.itemKey(it)] = Triage.tomorrow(Date.now()));
         engine._offerUndo({
             kind: "later",
             title: item.title,
@@ -1128,7 +1149,7 @@ QtObject {
 
     function bringBack(item) {
         var next = Triage.copy(engine._ledger);
-        delete next.later[Contract.itemKey(item)];
+        Contract.whole(item).forEach(it => delete next.later[Contract.itemKey(it)]);
         engine._useLedger(next);
     }
 
@@ -1149,21 +1170,33 @@ QtObject {
         engine._render(true);
     }
 
-    /** Hide `item` as done now and run `commit` once it can no longer be undone. */
-    function _finish(kind, item, commit) {
+    /** Finished with everything the bots sent, until they send more. */
+    function clearBots() {
+        var items = engine.forYou.bots;
+        if (!items.length)
+            return;
+        var threads = items.reduce((all, it) => all.concat(engine._threadsOf(it)), []);
+        engine._finish("clear-bots", items, () => engine._tellRead(threads));
+    }
+
+    /** Hide `items` as done now and run `commit` once it can no longer be undone. */
+    function _finish(kind, items, commit) {
         var before = engine._ledger;
         var next = Triage.copy(before);
-        var key = Contract.itemKey(item);
-        next.done[key] = {
-            at: Date.now(),
-            upTo: Triage.latest(key, engine.sections) || Triage.when(item.updatedAt)
-        };
-        delete next.later[key];
-        delete next.opened[key];
+        items.forEach(function (item) {
+            var key = Contract.itemKey(item);
+            next.done[key] = {
+                at: Date.now(),
+                upTo: Triage.latest(key, engine.sections) || Triage.when(item.updatedAt),
+                verdict: item.verdict || ""
+            };
+            delete next.later[key];
+            delete next.opened[key];
+        });
         engine._offerUndo({
             kind: kind,
-            title: item.title,
-            count: 1
+            title: items[0].title,
+            count: items.length
         }, commit, () => engine._useLedger(before));
         engine._useLedger(next);
     }
@@ -1421,7 +1454,7 @@ QtObject {
                     return;
                 // By subject, not by id: a review request is one piece of news
                 // whether the notification or the pull request carries it.
-                var key = Contract.itemKey(item);
+                var key = Contract.newsKey(item);
                 live[key] = true;
                 if (!engine._announced[key] && item.attention === "notify" && engine._seeded[item.account + "|" + source[slot]])
                     fresh.push(item);

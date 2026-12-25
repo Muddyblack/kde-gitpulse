@@ -58,8 +58,16 @@ KCM.SimpleKCM {
             label: i18n("A pipeline of yours fails, or a security alert")
         },
         {
+            id: "yours",
+            label: i18n("Your pull request is approved or needs changes")
+        },
+        {
             id: "assigned",
             label: i18n("An issue is assigned to you")
+        },
+        {
+            id: "bots",
+            label: i18n("A bot asks for your review")
         }
     ]
 

@@ -649,8 +649,16 @@ QC.ScrollView {
                         label: qsTr("A pipeline of yours fails, or a security alert")
                     },
                     {
+                        id: "yours",
+                        label: qsTr("Your pull request is approved or needs changes")
+                    },
+                    {
                         id: "assigned",
                         label: qsTr("An issue is assigned to you")
+                    },
+                    {
+                        id: "bots",
+                        label: qsTr("A bot asks for your review")
                     }
                 ]
 

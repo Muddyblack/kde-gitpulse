@@ -147,7 +147,7 @@ Item {
         hand.keyClick(Qt.Key_Z, Qt.ControlModifier);
         eq("Ctrl+Z brings it back", titles(), before);
         hand.keyClick(Qt.Key_L);
-        eq("L puts it off", [titles().length, core.forYou.later.length], [5, 1]);
+        eq("L puts it off", [titles().length, core.forYou.later.length], [before.length - 1, 1]);
         hand.keyClick(Qt.Key_Up);
         hand.keyClick(Qt.Key_Up);
         hand.keyClick(Qt.Key_Up);
@@ -160,7 +160,7 @@ Item {
         hand.keyClick(Qt.Key_Return);
         eq("Enter opens and closes", [suite.urls.length, suite.closed], [2, 1]);
         hand.keyClick(Qt.Key_M, Qt.ShiftModifier);
-        eq("Shift+M clears the updates only", [core.forYou.updates.length, titles().length], [0, 5]);
+        eq("Shift+M clears the updates only", [core.forYou.updates.length, titles().length], [0, before.length - 1]);
         core.undo();
         hand.keyClick(Qt.Key_Escape);
         eq("Escape closes", suite.closed, 2);
@@ -178,8 +178,19 @@ Item {
         press("Bring back");
         eq("later and back", titles().length, before.length);
         press("Clear");
-        eq("clear", core.forYou.updates.length, 0);
+        eq("the first Clear is for the bots", [core.forYou.bots.length, core.forYou.updates.length > 0], [0, true]);
+        press("Clear");
+        eq("the next for the updates", core.forYou.updates.length, 0);
         press("Undo");
+        eq("neither touches what needs you", titles().length, before.length);
+        core._useLedger(Triage.blank());
+        hand.wait(40);
+        var line = suite.find(chrome, it => String(it.text).indexOf("review requests from bots") > 0);
+        hand.mouseClick(line);
+        hand.wait(40);
+        eq("the line about bots unfolds", [chrome.view.openFold, suite.find(chrome, it => it.text === "Bump actions/checkout from 4 to 5") !== null], ["bots", true]);
+        hand.mouseClick(suite.find(chrome, it => String(it.text).indexOf("review requests from bots") > 0));
+        eq("and folds", chrome.view.openFold, "");
         eq("nothing of this counted as news", suite.news, 0);
 
         describe("Search");
