@@ -27,9 +27,7 @@ Item {
             text: header.text
             elide: Text.ElideRight
             font.pixelSize: Math.round(Kirigami.Theme.smallFont.pixelSize * 0.95)
-            font.capitalization: header.accented ? Font.AllUppercase : Font.MixedCase
             font.weight: Font.DemiBold
-            font.letterSpacing: header.accented ? 0.6 : 0
             color: header.accented ? header.tones.accent : Kirigami.Theme.disabledTextColor
             Layout.maximumWidth: parent.width * 0.75
         }

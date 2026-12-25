@@ -331,7 +331,7 @@ KCM.SimpleKCM {
                         wrapMode: Text.Wrap
                         font: Kirigami.Theme.smallFont
                         color: Kirigami.Theme.disabledTextColor
-                        text: i18n("Only needed if the Profile tab reports that GraphQL was refused. Fine-grained tokens are excellent for everything else and frequently rejected there.")
+                        text: i18n("Only needed if Profile reports that GraphQL was refused. Fine-grained tokens are excellent for everything else and frequently rejected there.")
                     }
 
                     // ── what this forge cannot do ───────────────────────────
@@ -415,7 +415,7 @@ KCM.SimpleKCM {
                 wrapMode: Text.Wrap
                 font: Kirigami.Theme.smallFont
                 color: Kirigami.Theme.disabledTextColor
-                text: i18n("Off by default: belonging to one large organisation otherwise fills the Actions tab with pipelines you have never touched.")
+                text: i18n("Off by default: belonging to one large organisation otherwise fills Browse with pipelines you have never touched.")
             }
 
             QQC2.Label {
@@ -423,7 +423,7 @@ KCM.SimpleKCM {
                 wrapMode: Text.Wrap
                 font: Kirigami.Theme.smallFont
                 color: Kirigami.Theme.disabledTextColor
-                text: i18n("How many of your most recently pushed repositories the Actions tab follows, per account. Each one costs a request per poll.")
+                text: i18n("How many of your most recently pushed repositories to follow for pipelines, per account. Each one costs a request per poll.")
             }
 
             QQC2.TextArea {

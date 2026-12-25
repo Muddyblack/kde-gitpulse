@@ -9,6 +9,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.extras as PlasmaExtras
 
+import "shared" as Shared
 import "../code/Contract.js" as Contract
 import "../code/Format.js" as Fmt
 import "../code/Http.js" as Http
@@ -85,24 +86,26 @@ PlasmaComponents.ScrollView {
         }
 
         // ── view switch ─────────────────────────────────────────────────────
-        PlasmaComponents.TabBar {
-            id: views
-
+        RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: Kirigami.Units.smallSpacing * 2
             Layout.rightMargin: Kirigami.Units.smallSpacing * 2
-            currentIndex: tab.view === "components" ? 0 : 1
+            spacing: Kirigami.Units.smallSpacing
 
-            PlasmaComponents.TabButton {
+            Shared.Chip {
+                theme: tab.tones
                 text: i18n("Components")
+                count: tab.engine.statusComponents.length
+                active: tab.view === "components"
                 onClicked: tab.view = "components"
-                Accessible.description: i18np("%1 monitored service", "%1 monitored services", tab.engine.statusComponents.length)
             }
 
-            PlasmaComponents.TabButton {
+            Shared.Chip {
+                theme: tab.tones
                 text: i18n("Incidents")
+                count: tab.history.length
+                active: tab.view === "incidents"
                 onClicked: tab.view = "incidents"
-                Accessible.description: i18np("%1 incident on record", "%1 incidents on record", tab.history.length)
             }
         }
 
@@ -135,7 +138,7 @@ PlasmaComponents.ScrollView {
             Layout.margins: Kirigami.Units.gridUnit * 2
             text: i18n("No incidents on record")
             explanation: i18n("GitHub has not reported any recent service incidents.")
-            iconName: "emblem-ok"
+            iconName: "checkmark"
         }
 
         Repeater {

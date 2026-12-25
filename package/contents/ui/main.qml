@@ -11,60 +11,28 @@ import org.kde.plasma.plasmoid
 
 import "../code/Format.js" as Fmt
 import "../code/Forge.js" as Forge
+import "../code/Triage.js" as Triage
 import "engine" as EngineNS
 
 PlasmoidItem {
     id: root
 
     // ── which tab the popup is showing ──────────────────────────────────────
-    property string currentTab: Plasmoid.configuration.defaultTab || "inbox"
+    /** Where to open: also understands the tab ids from before For you. */
+    readonly property var start: Triage.place(Plasmoid.configuration.defaultTab)
+    readonly property string startKind: root.start.kind || "all"
+    readonly property string startPane: root.start.pane || "profile"
+    property string currentTab: root.tabs.some(t => t.id === root.start.tab) ? root.start.tab : "you"
 
-    readonly property var tabs: {
-        var t = [
-            {
-                id: "inbox",
-                label: i18n("Inbox"),
-                icon: "mail-message"
-            }
-        ];
-        if (Plasmoid.configuration.actionsEnabled)
-            t.push({
-                id: "actions",
-                label: i18n("Actions"),
-                icon: "media-playback-start"
-            });
-        if (Plasmoid.configuration.pullsEnabled)
-            t.push({
-                id: "pulls",
-                label: i18n("Pulls"),
-                icon: "vcs-merge-request"
-            });
-        if (Plasmoid.configuration.issuesEnabled)
-            t.push({
-                id: "issues",
-                label: i18n("Issues"),
-                icon: "view-task"
-            });
-        if (Plasmoid.configuration.profileEnabled)
-            t.push({
-                id: "profile",
-                label: i18n("Profile"),
-                icon: "user-identity"
-            });
-        if (Plasmoid.configuration.copilotEnabled)
-            t.push({
-                id: "copilot",
-                label: i18n("Copilot"),
-                icon: "computer"
-            });
-        if (Plasmoid.configuration.statusEnabled)
-            t.push({
-                id: "status",
-                label: i18n("Status"),
-                icon: "network-server"
-            });
-        return t;
+    /** What Browse can show; "inbox" is always on. */
+    readonly property var kinds: ["inbox"].concat(Plasmoid.configuration.pullsEnabled ? ["pulls"] : [], Plasmoid.configuration.issuesEnabled ? ["issues"] : [], Plasmoid.configuration.actionsEnabled ? ["actions"] : [])
+    /** What the Profile tab can show. */
+    readonly property var panes: [].concat(Plasmoid.configuration.profileEnabled ? ["profile"] : [], Plasmoid.configuration.copilotEnabled ? ["copilot"] : [], Plasmoid.configuration.statusEnabled ? ["status"] : [])
+
+    readonly property Words words: Words {
+        engine: root.engine
     }
+    readonly property var tabs: root.words.tabs.filter(t => t.id !== "profile" || root.panes.length > 0)
 
     function cycleTab(delta) {
         var ids = root.tabs.map(function (t) {
@@ -101,6 +69,21 @@ PlasmoidItem {
         Plasmoid.configuration.mutedRepos = list.join(", ");
     }
 
+    function unmuteRepo(repo) {
+        Plasmoid.configuration.mutedRepos = String(Plasmoid.configuration.mutedRepos || "").split(",").map(s => s.trim()).filter(s => s.length > 0 && s !== repo).join(", ");
+    }
+
+    // ── signing in from the popup ───────────────────────────────────────────
+    /** Set while the first-run page waits for the GitHub CLI. */
+    property bool cliWanted: false
+    readonly property string cliState: root.gh.state
+
+    function addAccount(account) {
+        Plasmoid.configuration.accounts = Forge.withAccount(Plasmoid.configuration.accounts, account);
+        root.cliWanted = false;
+        root.currentTab = "you";
+    }
+
     // ── accounts ────────────────────────────────────────────────────────────
     //
     // One JSON string holds the whole account list; configAccount.qml edits it
@@ -112,7 +95,7 @@ PlasmoidItem {
 
     /** Only ask `gh` for a token when an account actually wants to borrow it. */
     readonly property GhToken gh: GhToken {
-        enabled: root.notifyOwner && root.accounts.some(a => a.useCli)
+        enabled: root.cliWanted || (root.notifyOwner && root.accounts.some(a => a.useCli))
     }
 
     /**
@@ -226,6 +209,19 @@ PlasmoidItem {
     }
     Binding {
         target: root.engine
+        property: "attention"
+        value: Plasmoid.configuration.attention
+    }
+    // One placement keeps the ledger; the rest see it through the engine.
+    Binding {
+        target: root.engine
+        property: "ledgerJson"
+        when: root.notifyOwner
+        value: Plasmoid.configuration.ledger
+        restoreMode: Binding.RestoreNone
+    }
+    Binding {
+        target: root.engine
         property: "undoWindowSec"
         value: Plasmoid.configuration.undoWindowSec
     }
@@ -284,6 +280,12 @@ PlasmoidItem {
         function onMuteRequested(repo) {
             root.muteRepo(repo);
         }
+        function onUnmuteRequested(repo) {
+            root.unmuteRepo(repo);
+        }
+        function onLedgerChanged(json) {
+            Plasmoid.configuration.ledger = json;
+        }
     }
 
     // ── applet status ───────────────────────────────────────────────────────
@@ -322,10 +324,11 @@ PlasmoidItem {
     Plasmoid.configurationRequired: !root.engine.configured
 
     toolTipMainText: i18n("Gitpulse")
-    toolTipSubText: root.engine.badge.needsYou > 0 ? i18np("%1 item needs you", "%1 items need you", root.engine.badge.needsYou) : i18n("Nothing needs you")
+    toolTipSubText: root.words.headline
 
     toolTipItem: TrayTooltip {
         engine: root.engine
+        words: root.words
     }
 
     // ── representations ─────────────────────────────────────────────────────
@@ -355,13 +358,13 @@ PlasmoidItem {
             onTriggered: root.engine.refreshAll(true)
         },
         PlasmaCore.Action {
-            text: i18n("Mark All as Read")
+            text: i18n("Clear Updates")
             icon.name: "mail-mark-read"
-            enabled: root.engine.badge.unread > 0
+            enabled: root.engine.forYou.updates.length > 0
             // The popup is where the undo is, so the menu opens it.
             onTriggered: {
                 root.expanded = true;
-                root.engine.requestMarkAllRead();
+                root.engine.clearUpdates();
             }
         },
         PlasmaCore.Action {
@@ -410,17 +413,19 @@ PlasmoidItem {
 
         defaultAction: NotificationAction {
             label: i18n("Open")
-            onActivated: root.openUrl(notifier.pendingUrl)
+            onActivated: {
+                if (notifier.pendingItems.length === 1)
+                    root.engine.opened(notifier.pendingItems[0]);
+                root.openUrl(notifier.pendingUrl);
+            }
         }
 
         actions: [
             NotificationAction {
-                label: i18n("Dismiss")
-                onActivated: {
-                    for (var i = 0; i < notifier.pendingItems.length; i++) {
-                        root.engine.markRead(notifier.pendingItems[i]);
-                    }
-                }
+                // Not "Done": from here there is no list to see it leave, and
+                // no undo in sight.
+                label: i18n("Tomorrow")
+                onActivated: notifier.pendingItems.forEach(it => root.engine.later(it))
             }
         ]
     }

@@ -1,14 +1,15 @@
-// Full representation: header, tabs, one content pane, footer.
+// Full representation: the head, one of three views, and the undo bar.
 //
-// Assembly only — every pane is its own file and every filtering decision is
-// in Contract.js.
+// Assembly only — the views live in shared/, where the Quickshell frontend
+// uses the same files, and what they show is decided in Contract.js and
+// Triage.js.
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.extras as PlasmaExtras
 import org.kde.plasma.plasmoid
 
+import "../code/Http.js" as Http
 import "shared" as Shared
 
 PlasmaExtras.Representation {
@@ -17,49 +18,60 @@ PlasmaExtras.Representation {
     required property var engine
     required property var host
 
-    property string query: ""
-    property bool searchActive: false
-    property bool grouped: Plasmoid.configuration.groupByRepo
-    /** Chip selection is remembered per tab, so switching back is not a reset. */
-    property var chips: ({})
-
     readonly property string tab: popup.host.currentTab
-    readonly property string chip: popup.chips[popup.tab] || "all"
-    readonly property bool listTab: ["inbox", "actions", "pulls", "issues"].indexOf(popup.tab) >= 0
+    readonly property bool signedIn: popup.engine.primaryError !== Http.ERR.NO_TOKEN
 
-    function setChip(id) {
-        var next = {};
-        for (var k in popup.chips)
-            next[k] = popup.chips[k];
-        next[popup.tab] = id;
-        popup.chips = next;
-    }
+    // Kept here rather than in the views, so leaving a tab and coming back is
+    // not a reset.
+    property string pane: popup.host.startPane
+    property string kind: popup.host.startKind
+    property string filter: "all"
+    property string query: ""
+    /** The view on show, for the smoke test to drive. */
+    readonly property var view: view.item
+    property alias shortcutsVisible: sheet.visible
 
-    function clearSearch() {
-        popup.query = "";
-        popup.searchActive = false;
-    }
+    property bool grouped: Plasmoid.configuration.groupByRepo
 
     readonly property Tones tones: Tones {}
+    readonly property KirigamiIconAdapter icons: KirigamiIconAdapter {}
     readonly property Words words: Words {
         engine: popup.engine
+    }
+
+    function toggleGroup() {
+        popup.grouped = !popup.grouped;
+        Plasmoid.configuration.groupByRepo = popup.grouped;
+    }
+
+    /** The nth tab, if there is one. */
+    function pickTab(index) {
+        if (index < 0 || index >= popup.host.tabs.length)
+            return false;
+        popup.host.currentTab = popup.host.tabs[index].id;
+        return true;
+    }
+
+    function configure() {
+        Plasmoid.internalAction("configure").trigger();
     }
 
     Layout.minimumWidth: Kirigami.Units.gridUnit * 22
     Layout.minimumHeight: Kirigami.Units.gridUnit * 22
     Layout.preferredWidth: Kirigami.Units.gridUnit * 24
-    Layout.preferredHeight: Kirigami.Units.gridUnit * 30
+    Layout.preferredHeight: Kirigami.Units.gridUnit * 32
 
-    collapseMarginsHint: true
+    readonly property bool glass: Plasmoid.configuration.surfaceMode === "glass"
+
+    // Glass is its own card with no Plasma margin around it to reach into.
+    collapseMarginsHint: !popup.glass
     focus: true
 
     // Only painted in "glass" mode; in the other two Plasma's own dialog
     // background is doing the job and this would double up on it.
     background: Rectangle {
-        readonly property bool glass: Plasmoid.configuration.surfaceMode === "glass"
-
         anchors.fill: parent
-        visible: glass
+        visible: popup.glass
         radius: Kirigami.Units.cornerRadius * 2
         color: Qt.rgba(Kirigami.Theme.backgroundColor.r, Kirigami.Theme.backgroundColor.g, Kirigami.Theme.backgroundColor.b, Plasmoid.configuration.popupOpacity)
         border.width: 1
@@ -79,101 +91,44 @@ PlasmaExtras.Representation {
         }
     }
 
-    header: ColumnLayout {
-        spacing: 0
+    header: PlasmaExtras.PlasmoidHeading {
+        id: heading
 
-        HeaderBar {
-            engine: popup.engine
-            searchActive: popup.searchActive
-            grouped: popup.grouped
-            Layout.fillWidth: true
+        // The tab line is this heading's lower edge.
+        // Plasma lets the content run out over the popup's own margin; the
+        // heading goes along, or its title sits beside the list's edge.
+        leftPadding: popup.leftPadding
+        rightPadding: popup.rightPadding
+        topPadding: 0
+        bottomPadding: 0
 
-            onToggleSearch: {
-                popup.searchActive = !popup.searchActive;
-                if (popup.searchActive)
-                    searchField.forceActiveFocus();
-                else
-                    popup.query = "";
-            }
-            onToggleGroup: {
-                popup.grouped = !popup.grouped;
-                Plasmoid.configuration.groupByRepo = popup.grouped;
-            }
-            onRefresh: popup.engine.refreshAll(true)
-            onConfigure: Plasmoid.internalAction("configure").trigger()
+        // Plasma's own header bar is solid, which would cap the glass.
+        Binding {
+            target: heading.background
+            property: "opacity"
+            value: popup.glass ? 0 : 1
         }
 
-        Banner {
-            engine: popup.engine
+        contentItem: Shared.Head {
+            theme: popup.tones
             words: popup.words
-            Layout.fillWidth: true
-            Layout.margins: Kirigami.Units.smallSpacing
-            onConfigure: Plasmoid.internalAction("configure").trigger()
-        }
-
-        PlasmaExtras.SearchField {
-            id: searchField
-
-            visible: popup.searchActive
-            placeholderText: i18n("Filter titles and repositories…")
-            Layout.fillWidth: true
-            Layout.margins: Kirigami.Units.smallSpacing
-            onTextChanged: popup.query = text
-            onAccepted: popup.query = text
-
-            Keys.onEscapePressed: {
-                if (popup.query !== "")
-                    text = "";
-                else
-                    popup.clearSearch();
-                popup.forceActiveFocus();
-            }
-        }
-
-        TabStrip {
-            id: tabStrip
-
-            tabs: popup.host.tabs
+            icons: popup.icons
             engine: popup.engine
-            current: popup.tab
-            Layout.fillWidth: true
-            onSelected: id => popup.host.currentTab = id
+            tabs: popup.host.tabs
+            currentTab: popup.tab
+            onTabPicked: id => popup.host.currentTab = id
+            onConfigure: popup.configure()
         }
-
-        FilterChips {
-            visible: popup.listTab && popup.engine.everLoaded
-            items: popup.engine.sections[popup.tab] || []
-            tab: popup.tab
-            current: popup.chip
-            Layout.fillWidth: true
-            Layout.margins: Kirigami.Units.smallSpacing
-            onPicked: id => popup.setChip(id)
-        }
-    }
-
-    footer: FooterBar {
-        engine: popup.engine
-        words: popup.words
-        onMarkAllRead: popup.engine.requestMarkAllRead()
     }
 
     contentItem: Item {
         Loader {
-            id: pane
+            id: view
 
             anchors.fill: parent
-            sourceComponent: {
-                switch (popup.tab) {
-                case "profile":
-                    return profilePane;
-                case "copilot":
-                    return copilotPane;
-                case "status":
-                    return statusPane;
-                default:
-                    return activityPane;
-                }
-            }
+            focus: true
+            sourceComponent: !popup.signedIn ? firstRun : popup.tab === "browse" ? browse : popup.tab === "profile" ? profile : forYou
+            onLoaded: item.forceActiveFocus()
         }
 
         Shared.UndoBar {
@@ -183,7 +138,7 @@ PlasmaExtras.Representation {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            anchors.margins: Kirigami.Units.smallSpacing
+            anchors.margins: Kirigami.Units.smallSpacing * 2
             z: 10
         }
 
@@ -201,25 +156,62 @@ PlasmaExtras.Representation {
     }
 
     Component {
-        id: activityPane
+        id: forYou
 
-        ActivityList {
+        Shared.ForYou {
+            theme: popup.tones
+            words: popup.words
+            icons: popup.icons
             engine: popup.engine
-            host: popup.host
-            tab: popup.tab
-            chip: popup.chip
-            query: popup.query
-            grouped: popup.grouped
-
-            onClearFilters: {
-                popup.setChip("all");
-                popup.clearSearch();
+            onOpenUrl: (url, keepOpen) => {
+                popup.host.openUrl(url);
+                if (!keepOpen)
+                    popup.host.expanded = false;
             }
         }
     }
 
     Component {
-        id: profilePane
+        id: browse
+
+        BrowseView {
+            frame: popup
+        }
+    }
+
+    Component {
+        id: profile
+
+        Shared.ProfileArea {
+            theme: popup.tones
+            words: popup.words
+            panes: popup.host.panes
+            pane: popup.pane
+            views: ({
+                    profile: activityPane,
+                    copilot: copilotPane,
+                    status: statusPane
+                })
+            onPaneChanged: popup.pane = pane
+        }
+    }
+
+    Component {
+        id: firstRun
+
+        Shared.FirstRun {
+            theme: popup.tones
+            words: popup.words
+            cliState: popup.host.cliState
+            onConnected: account => popup.host.addAccount(account)
+            onCliWanted: wanted => popup.host.cliWanted = wanted
+            onOpenUrl: url => popup.host.openUrl(url)
+            onConfigure: popup.configure()
+        }
+    }
+
+    Component {
+        id: activityPane
 
         ProfileTab {
             engine: popup.engine
@@ -247,49 +239,44 @@ PlasmaExtras.Representation {
 
     // ── keyboard ────────────────────────────────────────────────────────────
     //
-    // Arrow keys are deliberately not handled here: the list has focus and
-    // ListView already does the right thing with them. Everything below is
-    // what the list does not claim.
+    // Whatever the view with the focus did not claim. Typing in the search
+    // field never gets this far.
     Keys.onPressed: event => {
-        if (event.modifiers & Qt.AltModifier && event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
-            var i = event.key - Qt.Key_1;
-            if (i < popup.host.tabs.length) {
-                popup.host.currentTab = popup.host.tabs[i].id;
+        if (event.modifiers & Qt.AltModifier) {
+            event.accepted = popup.pickTab(event.key - Qt.Key_1);
+            return;
+        }
+        if (event.modifiers & Qt.ControlModifier) {
+            if (event.key === Qt.Key_Z && popup.engine.pendingAction !== null) {
+                popup.engine.undo();
                 event.accepted = true;
             }
             return;
         }
+        if (!popup.signedIn)
+            return;
         switch (event.key) {
-        case Qt.Key_Escape:
-            if (popup.query !== "" || popup.searchActive) {
-                popup.clearSearch();
-                event.accepted = true;
-            }
-            break;
         case Qt.Key_Slash:
-            popup.searchActive = true;
-            searchField.forceActiveFocus();
-            event.accepted = true;
+            popup.host.currentTab = "browse";
+            view.item.focusSearch();
             break;
         case Qt.Key_Question:
             sheet.visible = !sheet.visible;
-            event.accepted = true;
             break;
         case Qt.Key_R:
             popup.engine.refreshAll(false);
-            event.accepted = true;
             break;
         case Qt.Key_G:
-            popup.grouped = !popup.grouped;
-            Plasmoid.configuration.groupByRepo = popup.grouped;
-            event.accepted = true;
+            popup.toggleGroup();
             break;
         case Qt.Key_M:
-            if (event.modifiers & Qt.ShiftModifier) {
-                popup.engine.requestMarkAllRead();
-                event.accepted = true;
-            }
+            if (!(event.modifiers & Qt.ShiftModifier))
+                return;
+            popup.engine.clearUpdates();
             break;
+        default:
+            return;
         }
+        event.accepted = true;
     }
 }

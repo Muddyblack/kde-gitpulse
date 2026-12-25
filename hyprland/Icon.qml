@@ -68,6 +68,11 @@ Item {
             from: 0
             to: 360
             duration: 1400
+            // An animator keeps the angle it stopped at.
+            onRunningChanged: {
+                if (!running)
+                    shape.rotation = 0;
+            }
         }
     }
 }

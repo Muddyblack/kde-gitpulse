@@ -22,6 +22,139 @@ QtObject {
     readonly property string dismiss: i18n("Dismiss")
     readonly property string retry: i18n("Try again")
     readonly property string signIn: i18n("Sign in again")
+    readonly property string later: i18n("Later")
+    readonly property string done: i18n("Done")
+    readonly property string more: i18n("More")
+    readonly property string clear: i18n("Clear")
+    readonly property string bringBack: i18n("Bring back")
+    readonly property string copyLink: i18n("Copy link")
+    readonly property string unsubscribe: i18n("Unsubscribe")
+    readonly property string rerun: i18n("Re-run")
+    readonly property string repository: i18n("Repository")
+    readonly property string copied: i18n("Copied")
+    readonly property string space: i18n("Space")
+    readonly property string refresh: i18n("Refresh")
+    readonly property string settings: i18n("Settings")
+    readonly property string close: i18n("Close")
+    readonly property string back: i18n("Back")
+
+    function openVerb(item) {
+        switch (item.kind) {
+        case "run":
+            return i18n("Open log");
+        case "pull_request":
+            return i18n("Open pull request");
+        }
+        return item.group === "reply" ? i18n("Open thread") : item.group === "review" ? i18n("Open pull request") : i18n("Open");
+    }
+
+    function openPull(number) {
+        return i18n("Pull request #%1", number);
+    }
+
+    function mute(repo) {
+        return i18n("Mute %1", repo.split("/").pop());
+    }
+
+    // ── for you ─────────────────────────────────────────────────────────────
+    readonly property string headline: {
+        switch (words.engine.primaryError) {
+        case Http.ERR.NO_TOKEN:
+            return i18n("Welcome to Gitpulse");
+        case Http.ERR.OFFLINE:
+        case Http.ERR.SERVER:
+            if (!words.engine.everLoaded)
+                return i18n("Can’t reach your forges");
+        }
+        if (!words.engine.everLoaded)
+            return words.engine.primaryError === "" ? i18n("Checking…") : i18n("Nothing loaded yet");
+        var n = words.engine.forYou.count;
+        return n === 0 ? i18n("Nothing needs you") : i18np("%1 thing needs you", "%1 things need you", n);
+    }
+
+    function groupName(id) {
+        return ({
+                review: i18n("Review"),
+                reply: i18n("Reply"),
+                fix: i18n("Fix"),
+                assigned: i18n("Assigned")
+            })[id];
+    }
+
+    function groupHint(id) {
+        return ({
+                review: i18n("someone is waiting for your eyes"),
+                reply: i18n("you were asked something"),
+                fix: i18n("broken on a branch of yours"),
+                assigned: i18n("handed to you")
+            })[id];
+    }
+
+    function outage(runs) {
+        return runs.length === 1 ? i18n("GitHub Actions is having problems. %1 may not be your fault.", runs[0].title) : i18n("GitHub Actions is having problems. These may not be your fault.");
+    }
+
+    function heldBack(ms, title) {
+        return i18n("%1: %2", words.until(ms), title);
+    }
+
+    readonly property string opened: i18n("Opened")
+
+    /** Who or what is behind an item, in the words of its group. */
+    function detail(item) {
+        if (item.kind === "run")
+            return item.detail;
+        if (item.kind === "notification")
+            return item.group === "reply" ? i18n("mentioned you") : "";
+        return item.actor;
+    }
+
+    function updates(count, open) {
+        if (open)
+            return i18np("Hide %1 update that doesn’t need you", "Hide %1 updates that don’t need you", count);
+        return i18np("Show %1 update that doesn’t need you", "Show %1 updates that don’t need you", count);
+    }
+
+    function until(ms) {
+        var now = new Date();
+        var due = new Date(ms);
+        var days = Math.round((new Date(due.getFullYear(), due.getMonth(), due.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+        var at = Fmt.hourLabel(due.getHours());
+        return days === 1 ? i18n("Tomorrow %1", at) : days < 1 ? i18n("Today %1", at) : i18n("In %1 days, %2", days, at);
+    }
+
+    /** { tone, title, body } for a list with nothing in it. */
+    readonly property var empty: {
+        switch (words.engine.primaryError) {
+        case Http.ERR.OFFLINE:
+        case Http.ERR.SERVER:
+            if (!words.engine.everLoaded)
+                return {
+                    tone: "neutral",
+                    title: words.engine.primaryError === Http.ERR.OFFLINE ? i18n("You look offline") : i18n("The server is having trouble"),
+                    body: i18n("Your list appears as soon as there is an answer. This is not an empty inbox.")
+                };
+            break;
+        case Http.ERR.AUTH:
+            if (!words.engine.everLoaded)
+                return {
+                    tone: "negative",
+                    title: i18n("Your token was rejected"),
+                    body: i18n("It may have expired or been revoked. Sign in again to see your list.")
+                };
+        }
+        if (!words.engine.settled)
+            return {
+                tone: "muted",
+                title: i18n("Checking your forges…"),
+                body: i18n("The first look takes a few seconds.")
+            };
+        return {
+            tone: "positive",
+            title: i18n("All clear"),
+            body: i18n("Reviews, questions and failing runs show up here when someone is waiting on you.")
+        };
+    }
 
     // ── names ───────────────────────────────────────────────────────────────
     function forge(item) {
@@ -39,6 +172,18 @@ QtObject {
         switch (action.kind) {
         case "read-all":
             return i18np("Marked %1 notification as read", "Marked %1 notifications as read", action.count);
+        case "clear":
+            return i18np("Cleared %1 update", "Cleared %1 updates", action.count);
+        case "done":
+            return i18n("Done: %1", action.title);
+        case "later":
+            return i18n("Back tomorrow at 09:00: %1", action.title);
+        case "rerun":
+            return i18n("Re-running %1. It comes back if it fails again.", action.title);
+        case "unsubscribe":
+            return i18n("Unsubscribed from %1", action.title);
+        case "mute":
+            return i18n("Muted %1. Unmute it in the settings.", action.title);
         default:
             return action.title;
         }
@@ -67,6 +212,8 @@ QtObject {
         switch (failure.what) {
         case "mark-read":
             return i18n("%1 did not mark “%2” as read. %3", forge, title, why);
+        case "tell-read":
+            return i18n("“%2” is done here, but %1 still shows it as unread. %3", forge, title, why);
         case "mark-all-read":
             return i18n("Not everything was marked as read. %1", why);
         case "unsubscribe":
@@ -75,6 +222,155 @@ QtObject {
             return i18n("%1 did not re-run “%2”. %3", forge, title, why);
         default:
             return why;
+        }
+    }
+
+    // ── browse ──────────────────────────────────────────────────────────────
+    readonly property string searchHint: i18n("Search titles, repositories, people")
+    readonly property string grouping: i18n("Group by repository")
+
+    function kindName(id) {
+        return ({
+                all: i18n("All"),
+                inbox: i18n("Notifications"),
+                pulls: i18n("Pull requests"),
+                issues: i18n("Issues"),
+                actions: i18n("Pipelines")
+            })[id];
+    }
+
+    /** The second row of chips, by kind. Ids are Contract.applyChip()'s. */
+    function filters(kind) {
+        var all = {
+            id: "all",
+            label: i18n("Everything")
+        };
+        switch (kind) {
+        case "inbox":
+            return [all,
+                {
+                    id: "needs",
+                    label: i18n("Needs you")
+                },
+                {
+                    id: "mention",
+                    label: i18n("Mentions")
+                },
+                {
+                    id: "unread",
+                    label: i18n("Unread")
+                }
+            ];
+        case "actions":
+            return [all,
+                {
+                    id: "failed",
+                    label: i18n("Failed")
+                },
+                {
+                    id: "active",
+                    label: i18n("Running")
+                }
+            ];
+        case "pulls":
+            return [all,
+                {
+                    id: "review",
+                    label: i18n("Review requested")
+                },
+                {
+                    id: "mine",
+                    label: i18n("Mine")
+                }
+            ];
+        case "issues":
+            return [all,
+                {
+                    id: "assigned",
+                    label: i18n("Assigned to me")
+                },
+                {
+                    id: "mine",
+                    label: i18n("Opened by me")
+                }
+            ];
+        }
+        return [];
+    }
+
+    // ── places ──────────────────────────────────────────────────────────────
+    readonly property var tabs: [
+        {
+            id: "you",
+            label: i18n("For you")
+        },
+        {
+            id: "browse",
+            label: i18n("Browse")
+        },
+        {
+            id: "profile",
+            label: i18n("Profile")
+        }
+    ]
+
+    function paneName(id) {
+        return ({
+                profile: i18n("Activity"),
+                copilot: i18n("Copilot"),
+                status: i18n("GitHub status")
+            })[id];
+    }
+
+    // ── first run ───────────────────────────────────────────────────────────
+    readonly property string whereIsCode: i18n("Where is your code?")
+    readonly property string startWithOne: i18n("Start with one. You can add more later, and they share one list.")
+    readonly property string ownServer: i18n("Your own server")
+    readonly property string cliOffer: i18n("Already signed in to the GitHub command line?")
+    readonly property string cliUse: i18n("Use that sign-in")
+    readonly property string orToken: i18n("Or use a token of its own:")
+    readonly property string createToken: i18n("Create token")
+    readonly property string pasteToken: i18n("Paste the token here")
+    readonly property string connect: i18n("Sign in")
+    readonly property string checkingToken: i18n("Checking…")
+    readonly property string allSettings: i18n("All settings")
+    readonly property string promise: i18n("Gitpulse reads your activity. It marks things read, unsubscribes or re-runs only when you press the button for it.")
+
+    function signInTo(name) {
+        return i18n("Sign in to %1", name);
+    }
+
+    function willConnect(host) {
+        return i18n("Will connect to %1", host);
+    }
+
+    function tokenStep(scopes) {
+        return i18n("Create a token with these scopes: %1.", scopes);
+    }
+
+    function cliState(state) {
+        switch (state) {
+        case "missing":
+            return i18n("gh is not installed. Install the GitHub CLI, or use a token below.");
+        case "unauthenticated":
+            return i18n("gh is installed but not signed in. Run “gh auth login”, then try again.");
+        default:
+            return i18n("Asking gh for its sign-in…");
+        }
+    }
+
+    function signInProblem(account, res) {
+        switch (res.error) {
+        case Http.ERR.AUTH:
+            return i18n("That token was not accepted. Check that all of it was copied and that it has not expired.");
+        case Http.ERR.OFFLINE:
+            return i18n("Could not reach %1.", account.host);
+        case Http.ERR.FORBIDDEN:
+            return i18n("That token works but may not read who you are. Create one with the scopes above.");
+        case Http.ERR.NOT_FOUND:
+            return i18n("%1 answered, but not like the kind of server you picked.", account.host);
+        default:
+            return res.message || i18n("That did not work. Try again in a moment.");
         }
     }
 
@@ -88,25 +384,47 @@ QtObject {
         return i18n("%1 is not answering, so its items may be out of date.", who);
     }
 
-    /** "updated 2 minutes ago", and what that does not cover. */
+    /** The strip under the tabs; empty when there is nothing to say. */
+    function notice(broken) {
+        switch (words.engine.primaryError) {
+        case Http.ERR.AUTH:
+            return i18n("Your token was rejected. It may have expired or been revoked.");
+        case Http.ERR.RATE_LIMIT:
+            return i18n("The request limit is used up. Checking again when it resets.");
+        case Http.ERR.OFFLINE:
+            // With nothing loaded the empty list says this already.
+            return words.engine.everLoaded ? i18n("You look offline. This is the last list that arrived.") : "";
+        case Http.ERR.SERVER:
+            return words.engine.everLoaded ? i18n("The server is having trouble. This is the last list that arrived.") : "";
+        }
+        return broken.length ? words.broken(broken) : "";
+    }
+
+    /** "Updated 2 minutes ago", and what that does not cover. */
     function freshness() {
         var last = words.engine.lastUpdateMs;
         var ago = last > 0 ? Fmt.since(new Date(last).toISOString()) : "";
         switch (words.engine.primaryError) {
         case Http.ERR.NO_TOKEN:
-            return i18n("not configured");
+            return i18n("Not configured");
         case Http.ERR.AUTH:
-            return ago ? i18n("signed out · last update %1", ago) : i18n("signed out");
+            return ago ? i18n("Signed out · last update %1", ago) : i18n("Signed out");
         case Http.ERR.OFFLINE:
-            return ago ? i18n("offline · last update %1", ago) : i18n("offline · no data yet");
+            return ago ? i18n("Offline · last update %1", ago) : i18n("Offline · no data yet");
         case Http.ERR.RATE_LIMIT:
-            return ago ? i18n("paused · last update %1", ago) : i18n("paused");
+            return ago ? i18n("Paused · last update %1", ago) : i18n("Paused");
         case Http.ERR.SERVER:
-            return ago ? i18n("server trouble · last update %1", ago) : i18n("server trouble · no data yet");
+            return ago ? i18n("Server trouble · last update %1", ago) : i18n("Server trouble · no data yet");
         }
         if (!ago)
-            return i18n("waiting for first sync");
+            return i18n("Waiting for first sync");
         var broken = words.engine.brokenAccounts;
-        return broken.length ? i18n("updated %1 · %2 not updating", ago, words.named(broken.map(b => b.account))) : i18n("updated %1", ago);
+        if (broken.length)
+            return i18n("Updated %1 · %2 not updating", ago, words.named(broken.map(b => b.account)));
+        // Only worth a word when it is about to matter.
+        var left = words.engine.rateRemaining;
+        if (words.engine.rateLimit > 0 && left < words.engine.rateLimit * 0.1)
+            return i18n("Updated %1 · %2 requests left this hour", ago, left);
+        return i18n("Updated %1", ago);
     }
 }

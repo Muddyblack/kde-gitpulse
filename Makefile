@@ -71,6 +71,7 @@ test: ## run the shared-core unit tests (needs the `qml` runtime)
 	@$(TEST_ENV) $(QMLRUN) tests/run-tests.qml
 	@$(TEST_ENV) $(QMLRUN) tests/engine-smoke.qml
 	@$(TEST_ENV) $(QMLRUN) tests/engine-behaviour.qml
+	@$(TEST_ENV) $(QMLRUN) tests/popup-behaviour.qml
 	@# Renders both whole UIs offscreen. Nothing may print a binding error, and
 	@# each run must reach its own "rendered everything" line.
 	@out="$$($(TEST_ENV) $(QMLRUN) tests/hyprland-smoke.qml 2>&1)"; \

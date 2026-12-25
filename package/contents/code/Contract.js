@@ -84,6 +84,12 @@ function item(spec) {
         commit: s.commit || "",
         trigger: s.trigger || "",
         superseded: false,
+        // Filled in by Triage.apply().
+        group: "",
+        held: "",
+        opened: false,
+        waiting: false,
+        attention: "",
         pullNumber: s.pullNumber || 0,
         additions: s.additions !== undefined && s.additions !== null ? Number(s.additions) : null,
         deletions: s.deletions !== undefined && s.deletions !== null ? Number(s.deletions) : null,
@@ -213,11 +219,16 @@ function labelNames(labels) {
 // ── badge arithmetic ────────────────────────────────────────────────────────
 
 function needsYou(it) {
-    if (!it)
+    return !!it && !it.held && wouldNeedYou(it);
+}
+
+/** The same question, leaving aside whether it was finished or put off here. */
+function wouldNeedYou(it) {
+    if (it.attention === "off")
         return false;
     switch (it.kind) {
     case KIND.NOTIFICATION:
-        return it.unread && !!NEEDS_YOU_REASONS[it.reason];
+        return (it.unread || it.waiting) && !!NEEDS_YOU_REASONS[it.reason];
     case KIND.RUN:
         return it.tone === "negative" && it.yours && !it.superseded;
     case KIND.PULL:
@@ -286,8 +297,17 @@ function badge(sections) {
     };
     var total = perTab.inbox + perTab.actions + perTab.pulls + perTab.issues;
     var tracked = (sections.inbox || []).length + (sections.actions || []).length + (sections.pulls || []).length + (sections.issues || []).length;
+    var fixing = 0;
+    for (var slot in sections) {
+        sections[slot].forEach(function (it) {
+            if (it.counts && it.group === "fix")
+                fixing++;
+        });
+    }
     return {
         needsYou: total,
+        // How many of those are something broken rather than someone waiting.
+        fixing: fixing,
         unread: countUnread(sections.inbox),
         tracked: tracked,
         perTab: perTab,
@@ -380,8 +400,15 @@ function search(items, query) {
     if (!q)
         return items || [];
     return (items || []).filter(function (i) {
-        return (i.title + " " + i.repo + " " + (i.detail || "")).toLowerCase().indexOf(q) >= 0;
+        return (i.title + " " + i.repo + " " + (i.detail || "") + " " + (i.actor || "")).toLowerCase().indexOf(q) >= 0;
     });
+}
+
+/** The same items with each repository's kept together, in order of arrival. */
+function byRepo(items) {
+    return groupByRepo(items).reduce(function (all, g) {
+        return all.concat(g.items);
+    }, []);
 }
 
 function groupByRepo(items) {

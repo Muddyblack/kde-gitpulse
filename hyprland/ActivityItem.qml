@@ -203,66 +203,56 @@ Rectangle {
             }
         }
 
-        // ── time + hover verbs ──────────────────────────────────────────────
-        RowLayout {
+        // ── time, or the verbs in its place ─────────────────────────────────
+        Item {
             Layout.alignment: Qt.AlignTop
-            spacing: 2
+            implicitWidth: Math.max(verbs.implicitWidth, age.implicitWidth)
+            implicitHeight: 20
 
             Text {
+                id: age
+
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !row.showActions
                 text: Format.relative(row.item.updatedAt)
-                color: row.theme.textFaint
+                color: row.theme.textDim
                 font.pixelSize: 11
-                font.family: "monospace"
             }
 
-            IconButton {
-                visible: row.item.kind === "notification" || row.unread
-                theme: row.theme
-                iconName: "check"
-                tip: qsTr("Dismiss")
-                size: 20
-                opacity: row.showActions ? 1 : 0
-                onClicked: row.dismissed()
+            Row {
+                id: verbs
 
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: row.theme.shortDuration
-                    }
+                anchors.right: parent.right
+                visible: row.showActions
+                spacing: 2
+
+                IconButton {
+                    visible: row.item.kind === "notification" || row.item.counts === true
+                    theme: row.theme
+                    iconName: "check"
+                    size: 20
+                    onClicked: row.dismissed()
                 }
-            }
 
-            IconButton {
-                theme: row.theme
-                iconName: "external"
-                tip: qsTr("Open in browser")
-                size: 20
-                opacity: row.showActions ? 1 : 0
-                onClicked: row.activated(true)
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: row.theme.shortDuration
-                    }
+                IconButton {
+                    theme: row.theme
+                    iconName: "external"
+                    size: 20
+                    onClicked: row.activated(true)
                 }
-            }
 
-            IconButton {
-                theme: row.theme
-                iconName: "chevron"
-                tip: qsTr("More")
-                size: 20
-                rotation: row.expanded ? 180 : 0
-                opacity: row.showActions ? 1 : 0
-                onClicked: row.toggleExpanded()
+                IconButton {
+                    theme: row.theme
+                    iconName: "chevron"
+                    size: 20
+                    rotation: row.expanded ? 180 : 0
+                    onClicked: row.toggleExpanded()
 
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: row.theme.shortDuration
-                    }
-                }
-                Behavior on rotation {
-                    NumberAnimation {
-                        duration: row.theme.longDuration
+                    Behavior on rotation {
+                        NumberAnimation {
+                            duration: row.theme.longDuration
+                        }
                     }
                 }
             }

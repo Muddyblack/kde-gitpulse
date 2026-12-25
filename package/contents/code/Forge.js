@@ -205,6 +205,23 @@ function migrate(token, graphqlToken, useCli) {
 }
 
 /** A short, unambiguous name for the account chip on a row. */
+/**
+ * The saved list with `account` in it.
+ *
+ * Replaces an entry for the same server that never had a token, so signing in
+ * from the popup finishes a half-made account instead of adding a second one.
+ */
+function withAccount(json, account) {
+    var fresh = blank(account.provider);
+    ["host", "token", "useCli"].forEach(function (k) {
+        fresh[k] = account[k];
+    });
+    var kept = parse(json).filter(function (a) {
+        return a.token !== "" || a.useCli || a.provider !== account.provider || a.host !== account.host;
+    });
+    return stringify(kept.concat([fresh]));
+}
+
 function displayName(acct) {
     if (!acct)
         return "";
@@ -315,6 +332,11 @@ function languages(acct, hint, cb) {
     if (!mod.languages)
         return Http.empty(cb, []);
     return mod.languages(acct, hint, cb);
+}
+
+function replied(acct, item, since, cb) {
+    var mod = moduleFor(acct);
+    return mod.replied ? mod.replied(acct, item, since, cb) : Http.empty(cb, false);
 }
 
 function markRead(acct, item, cb) {

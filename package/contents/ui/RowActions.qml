@@ -107,10 +107,10 @@ ColumnLayout {
                 PlasmaComponents.Button {
                     visible: drawer.isNotification
                     icon.name: "mail-mark-read"
-                    text: i18n("Mark read")
-                    enabled: drawer.item.unread === true
+                    text: i18n("Done")
+                    enabled: drawer.item.unread === true || drawer.item.counts === true
                     onClicked: {
-                        drawer.engine.markRead(drawer.item);
+                        drawer.engine.dismiss(drawer.item);
                         drawer.done();
                     }
                 }

@@ -229,7 +229,7 @@ var REASON_ICON = {
     assign: "view-task",
     author: "document-edit",
     ci_activity: "media-playback-start",
-    comment: "irc-voice",
+    comment: "dialog-messages",
     invitation: "list-add-user",
     mention: "mail-message",
     review_requested: "vcs-merge-request",

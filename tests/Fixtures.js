@@ -14,6 +14,8 @@
 .import "../package/contents/code/GitHub.js" as GH
 .import "../package/contents/code/Forgejo.js" as FJ
 .import "../package/contents/code/Forge.js" as Forge
+.import "../package/contents/code/Http.js" as Http
+.import "../package/contents/code/Triage.js" as Triage
 
 /**
  * Two accounts on two forges, so the account strip and the per-item forge
@@ -79,7 +81,7 @@ function install(core) {
                 full_name: "muddyblack/gitpulse"
             },
             subject: {
-                title: "Review requested: popup tab order",
+                title: "Keep the tab order when the popup reopens",
                 type: "PullRequest",
                 url: "https://api.github.com/repos/muddyblack/gitpulse/pulls/14"
             }
@@ -109,6 +111,32 @@ function install(core) {
                 type: "PullRequest",
                 url: "https://api.github.com/repos/muddyblack/dotfiles/pulls/5"
             }
+        }), GH.notification(ACC, {
+            id: "5",
+            unread: true,
+            reason: "subscribed",
+            updated_at: iso(95),
+            repository: {
+                full_name: "kde/plasma-workspace"
+            },
+            subject: {
+                title: "Release notes for 6.4",
+                type: "Issue",
+                url: "https://api.github.com/repos/kde/plasma-workspace/issues/71"
+            }
+        }), GH.notification(ACC, {
+            id: "6",
+            unread: true,
+            reason: "author",
+            updated_at: iso(310),
+            repository: {
+                full_name: "muddyblack/dotfiles"
+            },
+            subject: {
+                title: "Merged: waybar cleanup",
+                type: "PullRequest",
+                url: "https://api.github.com/repos/muddyblack/dotfiles/pulls/6"
+            }
         }), FJ.notification(CB, {
             id: 4,
             unread: true,
@@ -117,7 +145,7 @@ function install(core) {
                 full_name: "muddyblack/forgejo-thing"
             },
             subject: {
-                title: "Review requested: drop the vendored copy",
+                title: "Drop the vendored copy",
                 type: "Pull",
                 html_url: "https://codeberg.org/muddyblack/forgejo-thing/pulls/3"
             }
@@ -237,6 +265,7 @@ function install(core) {
         issues: issues
     };
     core._raw = sections;
+    core._fixture = sections;
     core._render();
     core.everLoaded = true;
     core._answered = {
@@ -249,6 +278,7 @@ function install(core) {
     core.rateRemaining = 4870;
 
     // The Status and Profile panes read these directly.
+    core.statusEnabled = true;
     core.statusComponents = [
         {
             id: "git",
@@ -421,4 +451,59 @@ function install(core) {
             }
         ]
     };
+}
+
+/** Put the installed fixtures into one of the situations a user can be in. */
+function scenario(core, name) {
+    core._clearPending();
+    core.failure = null;
+    core.errors = {};
+    core._accountSlots = {};
+    core._ledger = Triage.blank();
+    core._readHere = {};
+    core.everLoaded = true;
+    core.accountsJson = Forge.stringify(accounts());
+    core._restartTimer.stop();
+    core._raw = core._fixture;
+    core.lastUpdateMs = Date.now() - 12000;
+    switch (name) {
+    case "clear":
+        core._raw = {
+            inbox: core._fixture.inbox.filter(function (it) {
+                return it.reason === "state_change";
+            }),
+            actions: [],
+            pulls: [],
+            issues: []
+        };
+        break;
+    case "expired":
+        core._accountSlots = {
+            cb: {
+                inbox: {
+                    error: Http.ERR.AUTH,
+                    message: ""
+                }
+            }
+        };
+        break;
+    case "offline":
+        core._raw = {
+            inbox: [],
+            actions: [],
+            pulls: [],
+            issues: []
+        };
+        core.everLoaded = false;
+        core.lastUpdateMs = 0;
+        core.errors = {
+            inbox: Http.ERR.OFFLINE
+        };
+        break;
+    case "signed-out":
+        core.accountsJson = "";
+        core._restartTimer.stop();
+        break;
+    }
+    core._render(true);
 }

@@ -63,7 +63,7 @@
       <default>true</default>
     </entry>
     <entry name="defaultTab" type="String">
-      <default>inbox</default>
+      <default>you</default>
     </entry>
 
     <!-- Poll intervals, in seconds. Separate per source because the search
@@ -144,7 +144,18 @@
       <default>true</default>
     </entry>
     <entry name="groupByRepo" type="Bool">
-      <default>false</default>
+      <default>true</default>
+    </entry>
+    <!-- What each group of For you may do: "group:notify", "group:count" or
+         "group:off", comma separated. Empty means all of them notify. See
+         package/contents/code/Triage.js. -->
+    <entry name="attention" type="String">
+      <default></default>
+    </entry>
+    <!-- What was finished, put off or opened here, as JSON. Written by the
+         widget, not meant for editing; clearing it only brings items back. -->
+    <entry name="ledger" type="String">
+      <default></default>
     </entry>
     <entry name="undoWindowSec" type="Int">
       <default>6</default>

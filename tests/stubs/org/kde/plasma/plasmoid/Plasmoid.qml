@@ -36,7 +36,7 @@ QtObject {
         property bool profileEnabled: true
         property bool copilotEnabled: false
         property bool statusEnabled: true
-        property string defaultTab: "inbox"
+        property string defaultTab: "you"
         property int inboxIntervalSec: 60
         property int searchIntervalSec: 180
         property int actionsIntervalSec: 300
@@ -54,7 +54,9 @@ QtObject {
         property string surfaceMode: "solid"
         property real popupOpacity: 0.85
         property bool notifyEnabled: true
-        property bool groupByRepo: false
+        property bool groupByRepo: true
+        property string attention: ""
+        property string ledger: ""
         property int undoWindowSec: 6
         property bool quietHoursEnabled: false
         property int quietFromHour: 22

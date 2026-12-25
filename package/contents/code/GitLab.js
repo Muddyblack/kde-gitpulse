@@ -28,6 +28,9 @@ var CAPABILITIES = {
     languages: true,
     calendar: true,
     markRead: true,
+    // A to-do stays pending until it is dealt with, and GitLab ticks it off by
+    // itself when you answer. There is nothing to remember on its behalf.
+    readsOnOpen: false,
     markAllRead: true,
     // A todo is dismissed, not unsubscribed from; GitLab has no per-thread
     // subscription endpoint that matches, so the row simply does not offer it.

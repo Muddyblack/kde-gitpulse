@@ -88,8 +88,8 @@ or signing is configured.
 
 - Open/close from the tray, second launch, Settings, Escape and Quit.
 - Add a token account and a CLI account; restart and verify both survive.
-- Refresh inbox, actions, pulls, issues, profile, Copilot and service health;
-  check account switching, mark-as-read and opening browser links.
+- Refresh For you, Browse, Profile, Copilot and service health;
+  check account switching, Done, Later, undo and opening browser links.
 - Confirm the CLI refresh produces no console window.
 - Check popup placement with taskbars on different edges, multiple monitors,
   and 100%, 125% and 150% display scaling.

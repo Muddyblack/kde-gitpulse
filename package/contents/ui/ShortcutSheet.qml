@@ -14,7 +14,7 @@ Rectangle {
 
     signal dismissed
 
-    color: Qt.rgba(Kirigami.Theme.backgroundColor.r, Kirigami.Theme.backgroundColor.g, Kirigami.Theme.backgroundColor.b, 0.97)
+    color: Qt.rgba(Kirigami.Theme.backgroundColor.r, Kirigami.Theme.backgroundColor.g, Kirigami.Theme.backgroundColor.b, 1)
 
     readonly property var rows: [
         {
@@ -23,31 +23,39 @@ Rectangle {
         },
         {
             keys: "Enter",
-            what: i18n("Open, mark read, close")
+            what: i18n("Open it and close this window")
         },
         {
             keys: "Ctrl+Enter",
-            what: i18n("Open in the background")
+            what: i18n("Open it and stay here")
+        },
+        {
+            keys: "D",
+            what: i18n("Done with it")
+        },
+        {
+            keys: "L",
+            what: i18n("Later: back tomorrow at 09:00")
         },
         {
             keys: "Space",
-            what: i18n("Expand inline actions")
+            what: i18n("More actions")
         },
         {
-            keys: "M",
-            what: i18n("Mark read")
+            keys: "Ctrl+Z",
+            what: i18n("Undo")
         },
         {
             keys: "Shift+M",
-            what: i18n("Mark all read (undoable)")
+            what: i18n("Clear updates that don’t need you")
         },
         {
             keys: "/",
-            what: i18n("Filter")
+            what: i18n("Search everything")
         },
         {
-            keys: "Alt+1…9",
-            what: i18n("Jump to a tab")
+            keys: "Alt+1…3",
+            what: i18n("For you, Browse, Profile")
         },
         {
             keys: "G",
@@ -59,7 +67,7 @@ Rectangle {
         },
         {
             keys: "Esc",
-            what: i18n("Clear filter, then close")
+            what: i18n("Clear the search, then close")
         }
     ]
 

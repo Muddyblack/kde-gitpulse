@@ -9,14 +9,12 @@ import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.extras as PlasmaExtras
 
 import "../code/Format.js" as Fmt
-import "../code/Http.js" as Http
 
 ColumnLayout {
     id: tip
 
     required property var engine
-
-    readonly property var b: tip.engine.badge
+    required property var words
 
     Layout.minimumWidth: Kirigami.Units.gridUnit * 14
     spacing: Kirigami.Units.smallSpacing
@@ -45,20 +43,7 @@ ColumnLayout {
                 elide: Text.ElideRight
                 font: Kirigami.Theme.smallFont
                 color: Kirigami.Theme.disabledTextColor
-                text: {
-                    switch (tip.engine.primaryError) {
-                    case Http.ERR.NO_TOKEN:
-                        return i18n("Not configured yet");
-                    case Http.ERR.AUTH:
-                        return i18n("Token rejected — reconfigure");
-                    case Http.ERR.RATE_LIMIT:
-                        return i18n("Rate limited");
-                    case Http.ERR.OFFLINE:
-                        return i18n("Offline");
-                    default:
-                        return tip.b.needsYou > 0 ? i18np("%1 item needs you", "%1 items need you", tip.b.needsYou) : i18n("Nothing needs you");
-                    }
-                }
+                text: tip.words.headline
             }
         }
     }
@@ -69,24 +54,15 @@ ColumnLayout {
     }
 
     Repeater {
-        model: [
+        model: tip.engine.forYou.groups.map(g => ({
+                    label: tip.words.groupName(g.id),
+                    value: g.items.length
+                })).concat([
             {
-                label: i18n("Unread"),
-                value: tip.b.unread
-            },
-            {
-                label: i18n("Failing runs"),
-                value: tip.b.failing
-            },
-            {
-                label: i18n("To review"),
-                value: tip.b.toReview
-            },
-            {
-                label: i18n("Assigned issues"),
-                value: tip.b.assigned
+                label: i18n("Updates"),
+                value: tip.engine.forYou.updates.length
             }
-        ]
+        ])
 
         delegate: RowLayout {
             required property var modelData
@@ -116,6 +92,6 @@ ColumnLayout {
         Layout.topMargin: Kirigami.Units.smallSpacing
         font: Kirigami.Theme.smallFont
         color: Kirigami.Theme.disabledTextColor
-        text: tip.engine.lastUpdateMs > 0 ? i18n("Updated %1", Fmt.since(new Date(tip.engine.lastUpdateMs).toISOString())) : i18n("Never updated")
+        text: tip.words.freshness()
     }
 }

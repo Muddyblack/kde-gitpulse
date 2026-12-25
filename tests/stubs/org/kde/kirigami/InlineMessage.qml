@@ -45,9 +45,8 @@ Rectangle {
         Repeater {
             model: message.actions
 
-            // `visible` is not decoration: Banner.qml uses it to decide that
-            // "Configure…" belongs on a token problem and not on a GitHub
-            // outage. A stub that ignores it invents buttons the widget does
+            // `visible` is not decoration: a message uses it to decide which
+            // buttons belong on this problem. A stub that ignores it invents buttons the widget does
             // not show.
             delegate: QQC2.Button {
                 required property var modelData

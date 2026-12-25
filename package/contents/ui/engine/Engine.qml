@@ -18,6 +18,7 @@ import "../../code/Http.js" as Http
 import "../../code/Forge.js" as Forge
 import "../../code/GitHub.js" as GitHub
 import "../../code/Contract.js" as Contract
+import "../../code/Triage.js" as Triage
 
 QtObject {
     id: engine
@@ -45,6 +46,14 @@ QtObject {
     property int watchRepoCount: 6
     /** Off by default: one big org otherwise floods Actions with strangers' runs. */
     property bool includeOrgRepos: false
+    /**
+     * What each group of For you may do: "review:notify,fix:count,…", where
+     * "notify" also raises `arrived`, "count" only counts, and "off" leaves
+     * the group's items among the updates.
+     */
+    property string attention: ""
+    /** What the user opened, finished and put off — see Triage.js. */
+    property string ledgerJson: ""
     /** Comma or newline separated "owner/repo" allowlist. Empty = auto. */
     property string repoAllowlist: ""
     /** Repositories the user has muted; filtered out of every section. */
@@ -122,6 +131,10 @@ QtObject {
             pulls: [],
             issues: []
         })
+    /** The For you tab: { count, groups: [{ id, items }], updates, later }. */
+    property var forYou: Triage.forYou({})
+    property var _ledger: Triage.blank()
+    property string _ledgerSaved: ""
     /** Notification id → the updatedAt that was read here. */
     property var _readHere: ({})
     /** The first account's identity — what the tray avatar and header use. */
@@ -227,6 +240,8 @@ QtObject {
      * were still running — a spinner that flickers on every poll.
      */
     property int _pending: 0
+    /** GitHub's own runners are in trouble, so a red run may not be yours. */
+    readonly property bool actionsTrouble: engine.statusEnabled && engine.statusComponents.some(c => c.name === "Actions" && c.tone !== "positive")
     readonly property bool busy: engine._pending > 0
     property bool everLoaded: false
     /**
@@ -235,7 +250,7 @@ QtObject {
      * Moves on close rather than on open, so the line does not disappear the
      * moment someone opens the popup to see it. Zero until there is one.
      */
-    property double lastLookedMs: 0
+    readonly property double lastLookedMs: engine._ledger.looked
     /** When a forge last answered. A failed check leaves it alone. */
     property double lastUpdateMs: 0
 
@@ -285,10 +300,19 @@ QtObject {
     property var failure: null
     /** The engine cannot persist anything; the host owns settings. */
     signal muteRequested(string repo)
+    signal unmuteRequested(string repo)
+    signal ledgerChanged(string json)
 
+    /** Hide a repository. Applies at once; undo takes it back. */
     function muteRepo(repo) {
-        if (repo)
-            engine.muteRequested(repo);
+        if (!repo)
+            return;
+        engine._offerUndo({
+            kind: "mute",
+            title: repo,
+            count: 1
+        }, () => {}, () => engine.unmuteRequested(repo));
+        engine.muteRequested(repo);
     }
 
     /**
@@ -381,7 +405,9 @@ QtObject {
 
     /** The host calls this when its popup closes. */
     function looked() {
-        lastLookedMs = Date.now();
+        const next = Triage.copy(_ledger);
+        next.looked = Date.now();
+        _saveLedger(next);
     }
 
     function refreshDetails() {
@@ -522,6 +548,9 @@ QtObject {
     // it, merge what came back, and record the worst error. `_fanOut` is that
     // shape, written once.
 
+    /** What tests/Fixtures.js filled the lists with, to switch back to. */
+    property var _fixture: null
+
     /** Stands in for the network in tests/engine-behaviour.qml; null otherwise. */
     property var _fanOutCall: null
 
@@ -584,6 +613,7 @@ QtObject {
             engine._commit("inbox", {
                 inbox: items
             }, list, results);
+            engine._checkReplies();
         });
     }
 
@@ -628,6 +658,7 @@ QtObject {
     function refreshSearch() {
         if (!engine.pullsEnabled && !engine.issuesEnabled)
             return;
+        var asked = Date.now();
         engine._fanOut("search", "pulls", function (acct, done) {
             return Forge.work(acct, {
                 pulls: engine.pullsEnabled,
@@ -645,6 +676,7 @@ QtObject {
                 issues = issues.concat(res.data.issues || []);
             });
 
+            engine._finishFromSearch(list.filter((a, i) => engine._usable(results[i]) && !results[i].error), pulls, issues, asked);
             engine._commit("search", {
                 pulls: engine.pullsEnabled ? pulls : [],
                 issues: engine.issuesEnabled ? issues : []
@@ -862,7 +894,7 @@ QtObject {
             next[k] = engine._readHere[k];
         items.forEach(function (it) {
             if (read)
-                next[it.id] = it.updatedAt;
+                next[it.id] = Triage.when(it.updatedAt);
             else
                 delete next[it.id];
         });
@@ -948,7 +980,7 @@ QtObject {
         // Read up to the moment of asking: whatever arrives while the window
         // is still open has not been seen by anyone.
         var stamp = new Date().toISOString();
-        var items = engine._raw.inbox.filter(it => it.unread && !(engine._readHere[it.id] >= it.updatedAt));
+        var items = engine._raw.inbox.filter(it => it.unread && !(engine._readHere[it.id] >= Triage.when(it.updatedAt)));
         engine._setRead(items, true);
         engine._render(true);
         var putBack = function () {
@@ -996,28 +1028,276 @@ QtObject {
         });
     }
 
+    /** Stop hearing about a thread, after the undo window. */
     function unsubscribe(item) {
         var acct = item ? engine.accountFor(item.account) : null;
         if (!acct || !item.threadId || !Forge.capabilities(acct).unsubscribe)
             return;
-        Forge.unsubscribe(acct, item, function (res) {
-            if (!res.ok)
-                engine._fail("unsubscribe", res, item);
-            else
-                engine.markRead(item);
+        engine._finish("unsubscribe", item, function () {
+            Forge.unsubscribe(acct, item, function (res) {
+                if (res.ok)
+                    engine._tellRead(engine._threadsOf(item));
+                else
+                    engine._takeBack(item, "unsubscribe", res);
+            });
         });
     }
 
+    /**
+     * Run a pipeline again, after the undo window.
+     *
+     * It leaves the list straight away. The new attempt carries a later
+     * timestamp, so if it fails as well the row comes back by itself.
+     */
     function rerun(item) {
         var acct = item ? engine.accountFor(item.account) : null;
         if (!acct || item.kind !== Contract.KIND.RUN || !Forge.capabilities(acct).rerun)
             return;
-        Forge.rerun(acct, item, function (res) {
-            if (!res.ok)
-                engine._fail("rerun", res, item);
-            else
-                engine.refreshActions();
+        engine._finish("rerun", item, function () {
+            Forge.rerun(acct, item, function (res) {
+                if (res.ok)
+                    engine.refreshActions();
+                else
+                    engine._takeBack(item, "rerun", res);
+            });
         });
+    }
+
+    // ── for you ─────────────────────────────────────────────────────────────
+
+    /**
+     * The user opened `item` in the browser.
+     *
+     * Opening is not finishing: something that needs them stays listed, marked
+     * as opened. Everything else has served its purpose once it was read.
+     */
+    function opened(item) {
+        if (!item)
+            return;
+        if (!item.counts && !item.waiting) {
+            engine.markRead(item);
+            return;
+        }
+        var acct = engine.accountFor(item.account);
+        var next = Triage.copy(engine._ledger);
+        var key = Contract.itemKey(item);
+        var before = next.opened[key];
+        next.opened[key] = {
+            at: before ? before.at : Date.now(),
+            item: item.kind === Contract.KIND.NOTIFICATION && acct && Forge.capabilities(acct).readsOnOpen ? Triage.slim(item) : null
+        };
+        engine._saveLedger(next);
+        engine._render(true);
+    }
+
+    /** Get rid of a row: finished if it needed the user, read if it did not. */
+    function dismiss(item) {
+        if (item && (item.counts || item.waiting))
+            engine.done(item);
+        else
+            engine.markRead(item);
+    }
+
+    /** Finished with `item`, whether or not anything happened on the forge. */
+    function done(item) {
+        if (!item)
+            return;
+        var threads = engine._threadsOf(item);
+        engine._finish("done", item, () => engine._tellRead(threads));
+    }
+
+    /** Out of sight until tomorrow morning. */
+    function later(item) {
+        if (!item)
+            return;
+        var before = engine._ledger;
+        var next = Triage.copy(before);
+        next.later[Contract.itemKey(item)] = Triage.tomorrow(Date.now());
+        engine._offerUndo({
+            kind: "later",
+            title: item.title,
+            count: 1
+        }, () => {}, () => engine._useLedger(before));
+        engine._useLedger(next);
+    }
+
+    /** When `item` comes back, as epoch ms. */
+    function laterUntil(item) {
+        return engine._ledger.later[Contract.itemKey(item)] || 0;
+    }
+
+    function bringBack(item) {
+        var next = Triage.copy(engine._ledger);
+        delete next.later[Contract.itemKey(item)];
+        engine._useLedger(next);
+    }
+
+    /** Mark the updates read. Never touches anything that needs the user. */
+    function clearUpdates() {
+        var items = engine.forYou.updates;
+        if (!items.length)
+            return;
+        engine._offerUndo({
+            kind: "clear",
+            title: "",
+            count: items.length
+        }, () => engine._tellRead(items), function () {
+            engine._setRead(items, false);
+            engine._render(true);
+        });
+        engine._setRead(items, true);
+        engine._render(true);
+    }
+
+    /** Hide `item` as done now and run `commit` once it can no longer be undone. */
+    function _finish(kind, item, commit) {
+        var before = engine._ledger;
+        var next = Triage.copy(before);
+        var key = Contract.itemKey(item);
+        next.done[key] = {
+            at: Date.now(),
+            upTo: Triage.latest(key, engine.sections) || Triage.when(item.updatedAt)
+        };
+        delete next.later[key];
+        delete next.opened[key];
+        engine._offerUndo({
+            kind: kind,
+            title: item.title,
+            count: 1
+        }, commit, () => engine._useLedger(before));
+        engine._useLedger(next);
+    }
+
+    /** The forge refused, so `item` is not finished after all. */
+    function _takeBack(item, what, res) {
+        var next = Triage.copy(engine._ledger);
+        delete next.done[Contract.itemKey(item)];
+        engine._useLedger(next);
+        engine._fail(what, res, item);
+    }
+
+    /** Every unread thread about the same subject as `item`. */
+    function _threadsOf(item) {
+        var key = Contract.itemKey(item);
+        return engine.sections.inbox.filter(it => it.unread && Contract.itemKey(it) === key);
+    }
+
+    /**
+     * Mark threads read on their forge, one after the other: forges throttle a
+     * burst of writes long before they object to the same number in a row.
+     *
+     * A refusal leaves them finished here. The user said so, and the ledger
+     * remembers it; what they need to know is that the forge does not.
+     */
+    function _tellRead(items) {
+        var queue = items.slice();
+        var refused = null;
+        engine._setRead(items, true);
+        engine._render(true);
+        var step = function () {
+            var item = queue.shift();
+            if (!item) {
+                if (refused)
+                    engine._fail("tell-read", refused.res, refused.item);
+                return;
+            }
+            var acct = engine.accountFor(item.account);
+            if (!acct) {
+                step();
+                return;
+            }
+            Forge.markRead(acct, item, function (res) {
+                if (!res.ok && !refused)
+                    refused = {
+                        res: res,
+                        item: item
+                    };
+                step();
+            });
+        };
+        step();
+    }
+
+    /** Ask whether threads the user opened have their answer by now. */
+    function _checkReplies() {
+        var keys = Object.keys(engine._ledger.opened).filter(function (k) {
+            var it = engine._ledger.opened[k].item;
+            return it && Triage.groupOf(it) === "reply";
+        });
+        keys.slice(0, 10).forEach(function (key) {
+            var item = engine._ledger.opened[key].item;
+            var acct = engine.accountFor(item.account);
+            if (!acct || !acct.login)
+                return;
+            engine._track(Forge.replied(acct, item, item.updatedAt, function (res) {
+                if (res.ok && res.data)
+                    engine._settleOpened([key]);
+            }));
+        });
+    }
+
+    /**
+     * Drop opened reviews and assignments the forge no longer lists.
+     *
+     * Only for accounts that answered in full, and only for what was opened
+     * before the question was asked: a search is slower than a click.
+     */
+    function _finishFromSearch(accts, pulls, issues, asked) {
+        var open = {};
+        pulls.forEach(function (it) {
+            if (it.reviewRequested)
+                open[Contract.itemKey(it)] = true;
+        });
+        issues.forEach(function (it) {
+            if (it.assigned)
+                open[Contract.itemKey(it)] = true;
+        });
+        engine._settleOpened(Object.keys(engine._ledger.opened).filter(function (key) {
+            var entry = engine._ledger.opened[key];
+            if (!entry.item || entry.at >= asked || open[key] || !accts.some(a => a.id === entry.item.account))
+                return false;
+            return (entry.item.reason === "review_requested" && engine.pullsEnabled) || (entry.item.reason === "assign" && engine.issuesEnabled);
+        }));
+    }
+
+    function _settleOpened(keys) {
+        if (!keys.length)
+            return;
+        var next = Triage.copy(engine._ledger);
+        keys.forEach(function (key) {
+            if (!next.opened[key])
+                return;
+            // Only as far as what was opened: a second question on the same
+            // thread still wants an answer.
+            next.done[key] = {
+                at: Date.now(),
+                upTo: Triage.when(next.opened[key].item.updatedAt)
+            };
+            delete next.opened[key];
+        });
+        engine._useLedger(next);
+    }
+
+    /** Bring back what was put off until before `now`, as news. */
+    function _wake(now) {
+        var due = Object.keys(engine._ledger.later).filter(k => engine._ledger.later[k] <= now);
+        if (!due.length)
+            return;
+        var next = Triage.copy(engine._ledger);
+        due.forEach(k => delete next.later[k]);
+        engine._saveLedger(next);
+        engine._render();
+    }
+
+    function _useLedger(next) {
+        engine._saveLedger(next);
+        engine._render(true);
+    }
+
+    function _saveLedger(next) {
+        engine._ledger = next;
+        engine._ledgerSaved = Triage.stringify(next, Date.now());
+        engine.ledgerChanged(engine._ledgerSaved);
     }
 
     // ── plumbing ────────────────────────────────────────────────────────────
@@ -1055,17 +1335,35 @@ QtObject {
         for (var slot in engine._raw)
             next[slot] = engine._filterRepos(engine._raw[slot]).map(engine._present);
         Contract.supersede(next.actions);
+        Triage.apply(next, engine._ledger, Triage.parseAttention(engine.attention), Date.now());
+        // Muting has to win over the copies the ledger puts back.
+        next.inbox = engine._filterRepos(next.inbox).filter(it => engine.accountFor(it.account) !== null);
         engine.badge = Contract.badge(next); // also runs cross-tab dedupe
         engine.sections = next;
+        engine._showForYou(Triage.forYou(next));
         engine._announce(next, silent);
     }
+
+    /**
+     * Only replaced when something in it differs, because replacing it rebuilds
+     * the rows and drops the scroll position under someone who is reading.
+     */
+    function _showForYou(next) {
+        var look = JSON.stringify([next, engine._ledger.later], (key, value) => key === "raw" ? undefined : value);
+        if (look === engine._forYouLook)
+            return;
+        engine._forYouLook = look;
+        engine.forYou = next;
+    }
+
+    property string _forYouLook: ""
 
     /** A copy of one raw item with what happened here applied to it. */
     function _present(raw) {
         var it = {};
         for (var k in raw)
             it[k] = raw[k];
-        if (it.unread && engine._readHere[it.id] >= it.updatedAt) {
+        if (it.unread && engine._readHere[it.id] >= Triage.when(it.updatedAt)) {
             it.unread = false;
             it.tone = "muted";
         }
@@ -1125,7 +1423,7 @@ QtObject {
                 // whether the notification or the pull request carries it.
                 var key = Contract.itemKey(item);
                 live[key] = true;
-                if (!engine._announced[key] && engine._seeded[item.account + "|" + source[slot]])
+                if (!engine._announced[key] && item.attention === "notify" && engine._seeded[item.account + "|" + source[slot]])
                     fresh.push(item);
             });
         });
@@ -1325,6 +1623,24 @@ QtObject {
 
     onAccountsJsonChanged: engine._restartTimer.restart()
     onCliTokenChanged: engine._restartTimer.restart()
+    /** Wakes whatever was put off until now. A tick, so suspend cannot skip it. */
+    readonly property Timer _laterTimer: Timer {
+        interval: 30000
+        repeat: true
+        running: engine.active && Object.keys(engine._ledger.later).length > 0
+        onTriggered: engine._wake(Date.now())
+    }
+
+    onLedgerJsonChanged: {
+        // The host handing back what it was just asked to save. Rendering that
+        // would be a silent render, and swallow the news _wake() is about to
+        // announce.
+        if (engine.ledgerJson === engine._ledgerSaved)
+            return;
+        engine._ledger = Triage.parse(engine.ledgerJson);
+        engine._render(true);
+    }
+    onAttentionChanged: engine._render(true)
     onMutedReposChanged: engine._render(true)
     onRepoAllowlistChanged: engine._render(true)
 }

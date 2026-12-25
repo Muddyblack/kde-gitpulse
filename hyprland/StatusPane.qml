@@ -9,6 +9,7 @@ import QtQuick.Layouts
 
 import "../package/contents/code/Contract.js" as Contract
 import "../package/contents/code/Format.js" as Format
+import "../package/contents/ui/shared" as Shared
 
 QC.ScrollView {
     id: pane
@@ -75,7 +76,7 @@ QC.ScrollView {
             Layout.topMargin: pane.theme.spacingSmall
             spacing: pane.theme.spacingSmall
 
-            Chip {
+            Shared.Chip {
                 theme: pane.theme
                 text: qsTr("Components")
                 count: pane.engine.statusComponents.length
@@ -83,7 +84,7 @@ QC.ScrollView {
                 onClicked: pane.view = "components"
             }
 
-            Chip {
+            Shared.Chip {
                 theme: pane.theme
                 text: qsTr("Incidents")
                 count: pane.history.length

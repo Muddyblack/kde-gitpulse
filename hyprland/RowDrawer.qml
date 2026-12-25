@@ -121,9 +121,9 @@ Rectangle {
                 visible: drawer.isNotification
                 theme: drawer.theme
                 iconName: "mailRead"
-                text: qsTr("Mark read")
+                text: qsTr("Done")
                 onClicked: {
-                    drawer.engine.markRead(drawer.item);
+                    drawer.engine.dismiss(drawer.item);
                     drawer.done();
                 }
             }
