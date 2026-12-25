@@ -199,6 +199,16 @@ PlasmoidItem {
     }
     Binding {
         target: root.engine
+        property: "pinnedRepos"
+        value: Plasmoid.configuration.pinnedRepos
+    }
+    Binding {
+        target: root.engine
+        property: "pinnedOnly"
+        value: Plasmoid.configuration.pinnedOnly
+    }
+    Binding {
+        target: root.engine
         property: "participatingOnly"
         value: Plasmoid.configuration.participatingOnly
     }
@@ -282,6 +292,10 @@ PlasmoidItem {
         }
         function onUnmuteRequested(repo) {
             root.unmuteRepo(repo);
+        }
+        function onPinsWanted(repos, only) {
+            Plasmoid.configuration.pinnedRepos = repos;
+            Plasmoid.configuration.pinnedOnly = only;
         }
         function onLedgerChanged(json) {
             Plasmoid.configuration.ledger = json;

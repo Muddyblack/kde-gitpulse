@@ -152,6 +152,16 @@ Rectangle {
 
             ActionButton {
                 theme: drawer.theme
+                iconName: "pin"
+                text: drawer.engine.pinned(drawer.item.repo) ? qsTr("Unpin repo") : qsTr("Pin repo")
+                onClicked: {
+                    drawer.engine.togglePin(drawer.item.repo);
+                    drawer.done();
+                }
+            }
+
+            ActionButton {
+                theme: drawer.theme
                 iconName: "bell"
                 text: qsTr("Mute repo")
                 danger: true

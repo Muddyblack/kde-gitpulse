@@ -263,6 +263,14 @@ QtObject {
     // ── browse ──────────────────────────────────────────────────────────────
     readonly property string searchHint: qsTr("Search titles, repositories, people")
     readonly property string grouping: qsTr("Group by repository")
+    readonly property string pinnedOnly: qsTr("Only pinned repositories")
+    readonly property string pin: qsTr("Pin: keep on top")
+    readonly property string unpin: qsTr("Unpin")
+    readonly property string pinnedEmpty: qsTr("Nothing in your pinned repositories right now.")
+
+    function pinnedNoMatch(query) {
+        return qsTr("Nothing in your pinned repositories matches “%1”.").arg(query);
+    }
 
     function kindName(id) {
         return ({

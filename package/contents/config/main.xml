@@ -107,6 +107,13 @@
     <entry name="mutedRepos" type="String">
       <default></default>
     </entry>
+    <!-- Kept on top in Browse, and whether Browse shows only those. -->
+    <entry name="pinnedRepos" type="String">
+      <default></default>
+    </entry>
+    <entry name="pinnedOnly" type="Bool">
+      <default>false</default>
+    </entry>
     <entry name="copilotOrg" type="String">
       <default></default>
     </entry>

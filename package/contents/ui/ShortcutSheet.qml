@@ -62,6 +62,10 @@ Rectangle {
             what: i18n("Group by repository")
         },
         {
+            keys: "P",
+            what: i18n("Only pinned repositories, in Browse")
+        },
+        {
             keys: "R",
             what: i18n("Refresh now")
         },

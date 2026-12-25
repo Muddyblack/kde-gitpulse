@@ -57,9 +57,10 @@ FocusScope {
         anchors.topMargin: Kirigami.Units.smallSpacing
         engine: view.frame.engine
         host: view.frame.host
+        frame: view.frame
         tab: bar.shown
         items: bar.items
-        filtered: bar.filter !== "all"
+        filtered: bar.filter !== "all" || bar.narrowed
         query: bar.query
         grouped: bar.grouped
         onClearFilters: bar.reset()

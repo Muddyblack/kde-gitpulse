@@ -28,6 +28,10 @@ QtObject {
         function onArrived(items) {
             suite.arrivals = suite.arrivals.concat([items]);
         }
+        function onPinsWanted(repos, only) {
+            suite.engine.pinnedRepos = repos;
+            suite.engine.pinnedOnly = only;
+        }
         function onActionFailed(what, message) {
             suite.failures = suite.failures.concat([what]);
         }
@@ -227,6 +231,24 @@ QtObject {
         for (var k in extra || {})
             node[k] = extra[k];
         return node;
+    }
+
+    function pinSuite() {
+        var e = suite.engine;
+        describe("Pinned repositories");
+        e.pinnedRepos = "";
+        e.pinnedOnly = false;
+        e.togglePin("me/app");
+        e.togglePin("me/lib");
+        eq("are kept in order", e.pinnedRepos, "me/app, me/lib");
+        eq("whatever their case", [e.pinned("Me/App"), e.pinned("me/ap")], [true, false]);
+        e.showPinnedOnly(true);
+        e.togglePin("ME/APP");
+        eq("one pin out leaves the choice alone", [e.pinnedRepos, e.pinnedOnly], ["me/lib", true]);
+        e.togglePin("me/lib");
+        eq("the last one takes it along", [e.pinnedRepos, e.pinnedOnly], ["", false]);
+        e.togglePin("");
+        eq("nothing to pin, nothing pinned", e.pinnedRepos, "");
     }
 
     function calmSuite(a) {
@@ -550,6 +572,7 @@ QtObject {
 
         forYouSuite(a, b);
         calmSuite(a);
+        pinSuite();
 
         describe("A server nobody answers");
         signIn([a]);

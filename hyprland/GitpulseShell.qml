@@ -140,6 +140,8 @@ ShellRoot {
             property int watchRepoCount: 6
             property string repoAllowlist: ""
             property string mutedRepos: ""
+            property string pinnedRepos: ""
+            property bool pinnedOnly: false
             property string copilotOrg: ""
             property string accent: "#3daee9"
             property real backgroundOpacity: 0.85
@@ -256,6 +258,16 @@ ShellRoot {
     }
     Binding {
         target: root.core
+        property: "pinnedRepos"
+        value: cfg.pinnedRepos
+    }
+    Binding {
+        target: root.core
+        property: "pinnedOnly"
+        value: cfg.pinnedOnly
+    }
+    Binding {
+        target: root.core
         property: "copilotOrg"
         value: cfg.copilotOrg
     }
@@ -272,6 +284,10 @@ ShellRoot {
         }
         function onUnmuteRequested(repo) {
             root.unmute(repo);
+        }
+        function onPinsWanted(repos, only) {
+            cfg.pinnedRepos = repos;
+            cfg.pinnedOnly = only;
         }
         function onLedgerChanged(json) {
             cfg.ledger = json;

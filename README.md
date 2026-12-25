@@ -119,6 +119,14 @@ One push that breaks five pipelines is one row and one notification, and
 When GitHub itself has trouble with Actions, the **Fix** group says so before
 you go looking for a mistake that is not yours.
 
+### Pinned repositories
+
+Point at a repository's heading in **Browse** and press the pin, or use
+**More ▸ Pin repo** on any row. Pinned repositories come first. The pin next to
+the search field, or <kbd>P</kbd>, shows nothing but them, and stays that way
+until you press it again. **For you** is not affected: whoever waits for you is
+waiting, pinned or not.
+
 ### The badge means one thing
 
 The tray count is **the number of rows in For you**, not "unread": review
@@ -292,6 +300,7 @@ same list in the widget.
 | <kbd>/</kbd> | search everything |
 | <kbd>Alt</kbd>+<kbd>1…3</kbd> | For you, Browse, Profile |
 | <kbd>G</kbd> | group by repository |
+| <kbd>P</kbd> | in Browse: only pinned repositories |
 | <kbd>R</kbd> | refresh now |
 | <kbd>Esc</kbd> | clear the search, then close |
 

@@ -163,6 +163,21 @@ ColumnLayout {
                 }
 
                 PlasmaComponents.Button {
+                    readonly property bool pinned: drawer.engine.pinned(drawer.item.repo)
+
+                    icon.name: pinned ? "window-unpin" : "window-pin"
+                    text: pinned ? i18n("Unpin repo") : i18n("Pin repo")
+                    onClicked: {
+                        drawer.engine.togglePin(drawer.item.repo);
+                        drawer.done();
+                    }
+
+                    PlasmaComponents.ToolTip.text: i18n("Pinned repositories come first in Browse")
+                    PlasmaComponents.ToolTip.visible: hovered
+                    PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
+                }
+
+                PlasmaComponents.Button {
                     icon.name: "notifications-disabled"
                     text: i18n("Mute repo")
                     onClicked: {

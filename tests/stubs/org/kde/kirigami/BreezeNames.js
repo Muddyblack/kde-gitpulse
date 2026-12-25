@@ -36,6 +36,8 @@ var GLYPH = {
     // ── pull request states (Format.pullIcon) ───────────────────────────────
     "vcs-branch": "pull",
     "vcs-removed": "cross",
+    "window-pin": "pin",
+    "window-unpin": "pin",
 
     // ── tabs ────────────────────────────────────────────────────────────────
     "user-identity": "person",

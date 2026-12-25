@@ -486,6 +486,8 @@ function install(core) {
 /** Put the installed fixtures into one of the situations a user can be in. */
 function scenario(core, name) {
     core._clearPending();
+    core.pinnedRepos = "";
+    core.pinnedOnly = false;
     core.failure = null;
     core.errors = {};
     core._accountSlots = {};

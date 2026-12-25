@@ -13,6 +13,7 @@ QtObject {
                 close: "window-close",
                 search: "search",
                 group: "view-list-tree",
+                pin: "window-pin",
                 later: "clock",
                 done: "checkmark",
                 more: "overflow-menu",

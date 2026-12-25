@@ -229,6 +229,30 @@ Item {
             apply: v => v.bar.kind = "actions"
         },
         {
+            label: "browse-pinned-first",
+            tab: "browse",
+            apply: v => {
+                v.bar.kind = "all";
+                core.pinnedRepos = "muddyblack/nixos-config, kde/plasma-workspace";
+            }
+        },
+        {
+            label: "browse-pinned",
+            tab: "browse",
+            apply: v => {
+                core.pinnedRepos = "muddyblack/nixos-config, kde/plasma-workspace";
+                core.pinnedOnly = true;
+            }
+        },
+        {
+            label: "browse-pinned-empty",
+            tab: "browse",
+            apply: v => {
+                core.pinnedRepos = "someone/quiet";
+                core.pinnedOnly = true;
+            }
+        },
+        {
             label: "browse-search",
             tab: "browse",
             apply: v => {

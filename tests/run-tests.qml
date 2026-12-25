@@ -715,6 +715,9 @@ QtObject {
         eq("search is case-insensitive", Contract.search(pool, "WAYBAR").length, 1);
         eq("empty query returns everything", Contract.search(pool, "").length, 2);
         eq("grouping yields one bucket per repo", Contract.groupByRepo(pool).length, 2);
+        var last = Contract.byRepo(pool).slice(-1)[0].repo;
+        eq("a pinned repository comes first", Contract.byRepo(pool, r => r === last)[0].repo, last);
+        eq("and nothing is lost", Contract.byRepo(pool, r => r === last).length, pool.length);
 
         // ── profile ─────────────────────────────────────────────────────────
         describe("Contract.profile");

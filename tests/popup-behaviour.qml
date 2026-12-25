@@ -65,6 +65,10 @@ Item {
         function onUnmuteRequested() {
             suite.core.mutedRepos = "";
         }
+        function onPinsWanted(repos, only) {
+            suite.core.pinnedRepos = repos;
+            suite.core.pinnedOnly = only;
+        }
         function onArrived(items) {
             suite.news += items.length;
         }
@@ -211,6 +215,40 @@ Item {
         chrome.kinds = ["inbox", "pulls", "issues", "actions"];
         var repos = chrome.view.bar.items.map(i => i.repo);
         eq("every repository appears in one block", repos.filter((r, i) => i === 0 || repos[i - 1] !== r).length, repos.filter((r, i) => repos.indexOf(r) === i).length);
+
+        describe("Pinned repositories");
+        chrome.currentTab = "browse";
+        chrome.view.bar.reset();
+        chrome.view.forceActiveFocus();
+        hand.wait(40);
+        var bar = chrome.view.bar;
+        var total = bar.items.length;
+        var last = repos[repos.length - 1];
+        var button = role => suite.find(chrome, it => it.role === role && it.clicked !== undefined && it.repo === undefined);
+        eq("nothing pinned, no button for it", button("pin"), null);
+        hand.keyClick(Qt.Key_P);
+        eq("and no way to end up in an empty list", core.pinnedOnly, false);
+        var pin = suite.find(chrome, it => it.repo !== undefined && it.offered !== undefined);
+        eq("a heading keeps its pin to itself", pin.opacity, 0);
+        hand.mouseMove(pin);
+        hand.wait(40);
+        eq("until the pointer is there", pin.opacity, 1);
+        var wanted = pin.repo;
+        hand.mouseClick(pin);
+        eq("a click pins it", core.pinnedRepos, wanted);
+        core.togglePin(last);
+        core.togglePin(wanted);
+        eq("a pinned one comes first", bar.items[0].repo, last);
+        hand.wait(40);
+        hand.mouseClick(button("pin"));
+        eq("the button leaves only those", bar.items.every(i => i.repo === last) && bar.items.length < total, true);
+        bar.query = "no such thing";
+        eq("an empty result says where it looked", suite.find(chrome, it => String(it.text).indexOf("Nothing in your pinned") === 0) !== null, true);
+        bar.query = "";
+        chrome.view.forceActiveFocus();
+        hand.keyClick(Qt.Key_P);
+        eq("P is the same switch", [core.pinnedOnly, bar.items.length], [false, total]);
+        core.togglePin(last);
 
         describe("Coming back tomorrow, with a host that saves");
         // Not the first answer, which is backlog rather than news.

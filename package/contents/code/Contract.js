@@ -482,9 +482,17 @@ function search(items, query) {
     });
 }
 
-/** The same items with each repository's kept together, in order of arrival. */
-function byRepo(items) {
-    return groupByRepo(items).reduce(function (all, g) {
+/**
+ * The same items with each repository's kept together, in order of arrival.
+ * Repositories for which `first(repo)` holds come before the others.
+ */
+function byRepo(items, first) {
+    var ahead = [];
+    var rest = [];
+    groupByRepo(items).forEach(function (g) {
+        (first && first(g.repo) ? ahead : rest).push(g);
+    });
+    return ahead.concat(rest).reduce(function (all, g) {
         return all.concat(g.items);
     }, []);
 }

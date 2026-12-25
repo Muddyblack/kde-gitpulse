@@ -128,6 +128,11 @@ FocusScope {
         case Qt.Key_G:
             chrome.grouped = !chrome.grouped;
             break;
+        case Qt.Key_P:
+            if (chrome.currentTab !== "browse")
+                return;
+            view.item.bar.togglePinned();
+            break;
         case Qt.Key_M:
             if (!(event.modifiers & Qt.ShiftModifier))
                 return;
@@ -228,6 +233,8 @@ FocusScope {
                 }
                 if (!chrome.engine.answered(slot))
                     return qsTr("Syncing…");
+                if (bar.narrowed)
+                    return bar.query !== "" ? chrome.words.pinnedNoMatch(bar.query) : chrome.words.pinnedEmpty;
                 if (bar.query !== "")
                     return qsTr("Nothing matches “%1”.").arg(bar.query);
                 return qsTr("Nothing here.");
@@ -277,10 +284,29 @@ FocusScope {
                 section.property: browser.sectionRole
                 section.criteria: ViewSection.FullString
                 section.delegate: Item {
+                    id: heading
+
                     required property string section
 
                     width: ListView.view.width
                     implicitHeight: 24
+
+                    HoverHandler {
+                        id: headingHover
+                    }
+
+                    Shared.PinButton {
+                        visible: browser.sectionRole === "repo"
+                        anchors.right: parent.right
+                        anchors.rightMargin: chrome.theme.spacing
+                        anchors.verticalCenter: parent.verticalCenter
+                        theme: chrome.theme
+                        words: chrome.words
+                        icons: chrome.icons
+                        engine: chrome.engine
+                        repo: heading.section
+                        offered: headingHover.hovered
+                    }
 
                     Row {
                         anchors.left: parent.left

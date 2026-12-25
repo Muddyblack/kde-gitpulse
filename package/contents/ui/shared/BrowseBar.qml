@@ -30,10 +30,18 @@ ColumnLayout {
 
     /** What was asked for no longer exists, e.g. its source was switched off. */
     readonly property string shown: bar.kinds.indexOf(bar.kind) >= 0 ? bar.kind : "all"
-    readonly property var pool: bar.shown === "all" ? Triage.everything(bar.engine.sections) : (bar.engine.sections[bar.shown] || [])
+    readonly property var everything: Triage.everything(bar.engine.sections)
+    /** Only pinned repositories. Remembered by the host, unlike the rest. */
+    readonly property bool narrowed: bar.engine.pinnedOnly
+    /** With nothing pinned, or nothing going on there, the choice is noise. */
+    readonly property bool pinsMatter: bar.narrowed || bar.everything.some(it => bar.engine.pinned(it.repo))
+    readonly property var pool: {
+        var all = bar.shown === "all" ? bar.everything : (bar.engine.sections[bar.shown] || []);
+        return bar.narrowed ? all.filter(it => bar.engine.pinned(it.repo)) : all;
+    }
     readonly property var items: {
         var out = Contract.sortItems(Contract.search(Contract.applyChip(bar.pool, bar.filter), bar.query), bar.shown);
-        return bar.grouped ? Contract.byRepo(out) : out;
+        return bar.grouped ? Contract.byRepo(out, repo => bar.engine.pinned(repo)) : out;
     }
 
     function pick(id) {
@@ -41,8 +49,15 @@ ColumnLayout {
         bar.filter = "all";
     }
 
+    function togglePinned() {
+        if (bar.pinsMatter)
+            bar.engine.showPinnedOnly(!bar.narrowed);
+    }
+
     function reset() {
         bar.query = "";
+        if (bar.narrowed)
+            bar.engine.showPinnedOnly(false);
         bar.pick("all");
     }
 
@@ -137,6 +152,17 @@ ColumnLayout {
                 text: bar.words.clear
                 onClicked: bar.query = ""
             }
+        }
+
+        GlyphButton {
+            visible: bar.pinsMatter
+            theme: bar.theme
+            icons: bar.icons
+            role: "pin"
+            text: bar.words.pinnedOnly
+            shortcut: "P"
+            checked: bar.narrowed
+            onClicked: bar.togglePinned()
         }
 
         GlyphButton {

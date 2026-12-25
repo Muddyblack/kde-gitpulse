@@ -269,6 +269,11 @@ PlasmaExtras.Representation {
         case Qt.Key_G:
             popup.toggleGroup();
             break;
+        case Qt.Key_P:
+            if (popup.tab !== "browse")
+                return;
+            view.item.bar.togglePinned();
+            break;
         case Qt.Key_M:
             if (!(event.modifiers & Qt.ShiftModifier))
                 return;

@@ -58,6 +58,10 @@ QtObject {
     property string repoAllowlist: ""
     /** Repositories the user has muted; filtered out of every section. */
     property string mutedRepos: ""
+    /** Repositories the user keeps on top in Browse, separated by commas. */
+    property string pinnedRepos: ""
+    /** Whether Browse shows nothing but those. */
+    property bool pinnedOnly: false
     property bool participatingOnly: false
     property bool includeRead: false
     /** Organisation to pull Copilot metrics from; empty = personal only. */
@@ -302,6 +306,7 @@ QtObject {
     signal muteRequested(string repo)
     signal unmuteRequested(string repo)
     signal ledgerChanged(string json)
+    signal pinsWanted(string repos, bool only)
 
     /** Hide a repository. Applies at once; undo takes it back. */
     function muteRepo(repo) {
@@ -313,6 +318,30 @@ QtObject {
             count: 1
         }, () => {}, () => engine.unmuteRequested(repo));
         engine.muteRequested(repo);
+    }
+
+    readonly property var _pins: engine.pinnedRepos.split(",").map(r => r.trim()).filter(r => r !== "")
+
+    function pinned(repo) {
+        var name = String(repo).toLowerCase();
+        return engine._pins.some(r => r.toLowerCase() === name);
+    }
+
+    /** Pin a repository, or take the pin out again. */
+    function togglePin(repo) {
+        if (!repo)
+            return;
+        var name = String(repo).toLowerCase();
+        var next = engine._pins.filter(r => r.toLowerCase() !== name);
+        if (next.length === engine._pins.length)
+            next.push(repo);
+        // Without the last pin there is nothing to narrow the list to, and the
+        // next one should not hide everything else by surprise.
+        engine.pinsWanted(next.join(", "), engine.pinnedOnly && next.length > 0);
+    }
+
+    function showPinnedOnly(only) {
+        engine.pinsWanted(engine.pinnedRepos, only);
     }
 
     /**

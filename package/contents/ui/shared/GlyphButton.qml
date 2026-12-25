@@ -13,6 +13,8 @@ Rectangle {
     property string text: ""
     property string shortcut: ""
     property bool checked: false
+    /** The colour of `checked` without its background, for tight places. */
+    property bool tinted: false
     property bool spinning: false
     property int size: Math.round(button.theme.fontSize * 2.4)
 
@@ -53,7 +55,7 @@ Rectangle {
         icons: button.icons
         role: button.role
         spinning: button.spinning
-        color: button.checked ? button.theme.accent : button.theme.text
+        color: button.checked || button.tinted ? button.theme.accent : button.theme.text
     }
 
     Tip {

@@ -14,6 +14,8 @@ FocusScope {
 
     required property var engine
     required property var host
+    /** PopupView.qml, whose theme and words the headings share. */
+    required property var frame
     required property string tab
     /** Filtered, searched and sorted already. */
     required property var items
@@ -82,6 +84,7 @@ FocusScope {
                 width: ListView.view.width
                 text: view.sectionRole === "freshness" ? (section === "fresh" ? i18n("New since you last looked") : i18n("Earlier")) : section
                 accented: view.sectionRole === "freshness" && section === "fresh"
+                frame: view.sectionRole === "repo" ? view.frame : null
             }
 
             delegate: ActivityRow {
@@ -174,7 +177,7 @@ FocusScope {
             return {
                 icon: "search",
                 title: i18n("No matches"),
-                body: i18n("Nothing here matches “%1”.", view.query)
+                body: view.engine.pinnedOnly ? view.frame.words.pinnedNoMatch(view.query) : i18n("Nothing here matches “%1”.", view.query)
             };
         if (!view.engine.answered(slot))
             return {
@@ -185,7 +188,7 @@ FocusScope {
         return {
             icon: "checkmark",
             title: i18n("Nothing here"),
-            body: view.filtered ? i18n("Nothing matches the current filter.") : i18n("There is nothing of this kind right now.")
+            body: view.engine.pinnedOnly ? view.frame.words.pinnedEmpty : view.filtered ? i18n("Nothing matches the current filter.") : i18n("There is nothing of this kind right now.")
         };
     }
 }
