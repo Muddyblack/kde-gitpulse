@@ -20,6 +20,10 @@ ShellRoot {
     id: root
 
     property bool popupVisible: false
+    onPopupVisibleChanged: {
+        if (!popupVisible)
+            core.looked();
+    }
     property bool settingsVisible: false
     property string currentTab: "inbox"
 

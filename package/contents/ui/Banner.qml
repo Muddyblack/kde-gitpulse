@@ -13,7 +13,12 @@ Kirigami.InlineMessage {
     id: banner
 
     required property var engine
+    required property var words
     signal configure
+
+    /** One forge failing while the others work still deserves a sentence. */
+    readonly property var broken: banner.engine.primaryError === "" ? banner.engine.brokenAccounts : []
+    readonly property bool signedOut: banner.engine.primaryError === Http.ERR.AUTH || banner.broken.some(b => b.error === Http.ERR.AUTH)
 
     readonly property int outages: {
         var n = 0;
@@ -37,24 +42,29 @@ Kirigami.InlineMessage {
         case Http.ERR.RATE_LIMIT:
             return Kirigami.MessageType.Error;
         case Http.ERR.OFFLINE:
+        case Http.ERR.SERVER:
         case Http.ERR.NO_TOKEN:
             return Kirigami.MessageType.Warning;
         default:
-            return banner.outages > 0 ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information;
+            return banner.broken.length > 0 || banner.outages > 0 ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information;
         }
     }
 
     text: {
         switch (banner.engine.primaryError) {
         case Http.ERR.NO_TOKEN:
-            return i18n("Add a GitHub token to start syncing.");
+            return i18n("Add an account to start syncing.");
         case Http.ERR.AUTH:
-            return i18n("GitHub rejected the token. It may have expired or been revoked.");
+            return i18n("Your token was rejected. It may have expired or been revoked.");
         case Http.ERR.RATE_LIMIT:
             return banner.resetInSec > 0 ? i18n("Rate limit reached. Polling resumes in %1.", Fmt.until(banner.resetInSec)) : i18n("Rate limit reached. Polling is paused.");
         case Http.ERR.OFFLINE:
-            return i18n("Offline — showing the last data received.");
+            return banner.engine.everLoaded ? i18n("Offline — showing the last data received.") : i18n("You look offline. Nothing has been loaded yet.");
+        case Http.ERR.SERVER:
+            return banner.engine.everLoaded ? i18n("The server is having trouble — showing the last data received.") : i18n("The server is having trouble. Nothing has been loaded yet.");
         }
+        if (banner.broken.length > 0)
+            return banner.words.broken(banner.broken);
         if (banner.outages > 0)
             return i18np("GitHub is reporting a problem with %1 service.", "GitHub is reporting problems with %1 services.", banner.outages);
         return "";
@@ -62,15 +72,15 @@ Kirigami.InlineMessage {
 
     actions: [
         Kirigami.Action {
-            text: i18n("Configure…")
+            text: banner.signedOut ? banner.words.signIn : i18n("Configure…")
             icon.name: "configure"
-            visible: banner.engine.primaryError === Http.ERR.NO_TOKEN || banner.engine.primaryError === Http.ERR.AUTH
+            visible: banner.engine.primaryError === Http.ERR.NO_TOKEN || banner.signedOut
             onTriggered: banner.configure()
         },
         Kirigami.Action {
-            text: i18n("Retry")
+            text: banner.words.retry
             icon.name: "view-refresh"
-            visible: banner.engine.primaryError === Http.ERR.OFFLINE
+            visible: banner.engine.primaryError === Http.ERR.OFFLINE || banner.engine.primaryError === Http.ERR.SERVER || (banner.broken.length > 0 && !banner.signedOut)
             onTriggered: banner.engine.refreshAll(false)
         }
     ]

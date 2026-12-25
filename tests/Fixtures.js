@@ -236,9 +236,14 @@ function install(core) {
         pulls: pulls,
         issues: issues
     };
-    core.badge = Contract.badge(sections);
-    core.sections = sections;
+    core._raw = sections;
+    core._render();
     core.everLoaded = true;
+    core._answered = {
+        inbox: true,
+        search: true,
+        actions: true
+    };
     core.lastUpdateMs = now - 12000;
     core.rateLimit = 5000;
     core.rateRemaining = 4870;

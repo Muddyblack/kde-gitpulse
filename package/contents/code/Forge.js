@@ -33,7 +33,7 @@ var PROVIDERS = [
         hostHint: "https://github.example.com",
         tokenPath: "/settings/tokens",
         tokenPlaceholder: "ghp_… or github_pat_…",
-        scopes: "notifications, repo (read), read:org, read:user",
+        scopes: "notifications, repo, read:org, read:user",
         icon: "github",
         brand: "#8b949e",
         cli: "gh auth token"

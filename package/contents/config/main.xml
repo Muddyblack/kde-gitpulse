@@ -16,8 +16,8 @@
          written down once in Forge.js.
 
          Stored in the per-user plasmoid config under $XDG_CONFIG_HOME, which
-         is mode 0600 and not world readable. Gitpulse only ever asks for
-         read scopes, so a leaked token cannot mutate anything. -->
+         is mode 0600 and not world readable. Treat it as a secret: a classic
+         GitHub token with the repo scope can write as well as read. -->
     <entry name="accounts" type="String">
       <default></default>
     </entry>

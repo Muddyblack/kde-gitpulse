@@ -156,7 +156,9 @@ package declares `X-Plasma-NotificationArea`, so it is offered there.
 
 ## Accounts
 
-Gitpulse only ever reads. Open the widget's **Accounts** page, press
+Gitpulse reads on its own and changes something only when you press a button:
+marking a thread read, unsubscribing from it, or re-running a pipeline. Marking
+everything read waits a few seconds first, so you can undo it. Open the widget's **Accounts** page, press
 **Add account…**, pick the forge, paste a token and press **Check** — it tells
 you immediately whether the server accepted it and who it signed you in as.
 
@@ -166,9 +168,15 @@ instance all work through the same three providers.
 
 | Forge | Create a token at | Scopes |
 | --- | --- | --- |
-| **GitHub** | Settings ▸ Developer settings ▸ Personal access tokens | `notifications`, `repo` (read), `read:org`, `read:user` |
+| **GitHub** | Settings ▸ Developer settings ▸ Personal access tokens | `notifications`, `repo`, `read:org`, `read:user` |
 | **GitLab** | Preferences ▸ Access tokens | `read_api`, `read_user` |
 | **Codeberg / Forgejo** | Settings ▸ Applications | `read:notification`, `read:repository`, `read:issue`, `read:user` |
+
+Those scopes are enough to *see* everything. The buttons need a little more on
+two forges: marking a GitLab to-do done or re-running a pipeline needs `api`
+instead of `read_api`, and marking a Codeberg or Forgejo notification read needs
+`write:notification`. GitHub's classic `repo` scope has no read-only version, so
+a token that has it can also change your repositories — keep it to yourself.
 
 On GitHub you can skip the token entirely and tick **Borrow the GitHub CLI's
 token** — Gitpulse then reads whatever `gh auth token` already stores and

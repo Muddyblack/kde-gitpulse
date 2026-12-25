@@ -95,6 +95,18 @@ QC.ScrollView {
         page.save();
     }
 
+    /** What the token must additionally allow before the buttons work. */
+    function actionNote(provider) {
+        switch (provider) {
+        case "github":
+            return qsTr("Classic tokens have no read-only version of repo, so this one can also change your repositories; Gitpulse only uses that to re-run a workflow when you press the button.");
+        case "gitlab":
+            return qsTr("Marking a to-do as done and re-running a pipeline need api instead of read_api.");
+        default:
+            return qsTr("Marking a notification as read needs write:notification instead.");
+        }
+    }
+
     /** Ask the forge who this token belongs to, and say so plainly. */
     function verify(index) {
         var r = accounts.get(index);
@@ -406,7 +418,7 @@ QC.ScrollView {
                         Caption {
                             Layout.fillWidth: true
                             visible: !card.useCli
-                            text: qsTr("Read-only scopes: %1").arg(card.descriptor.scopes)
+                            text: qsTr("Scopes to read your activity: %1. %2").arg(card.descriptor.scopes).arg(page.actionNote(card.provider))
                         }
 
                         Field {

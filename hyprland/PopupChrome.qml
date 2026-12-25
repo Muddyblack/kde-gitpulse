@@ -7,6 +7,7 @@ import QtQuick.Layouts
 import "../package/contents/code/Contract.js" as Contract
 import "../package/contents/code/Format.js" as Format
 import "../package/contents/code/Http.js" as Http
+import "../package/contents/ui/shared" as Shared
 import "Icons.js" as Glyphs
 
 Item {
@@ -28,6 +29,13 @@ Item {
     signal settingsToggled
     signal closeRequested
     signal openUrl(string url)
+
+    readonly property Words words: Words {
+        engine: chrome.engine
+    }
+    /** One forge failing while the others work still deserves a sentence. */
+    readonly property var broken: chrome.engine.primaryError === "" ? chrome.engine.brokenAccounts : []
+    readonly property bool signedOut: chrome.engine.primaryError === Http.ERR.AUTH || chrome.broken.some(b => b.error === Http.ERR.AUTH)
 
     readonly property string chip: chrome.chipFor[chrome.currentTab] || "all"
     readonly property bool listTab: ["inbox", "actions", "pulls", "issues"].indexOf(chrome.currentTab) >= 0
@@ -117,13 +125,12 @@ Item {
         if (chrome.grouped)
             return out;
         if (chrome.currentTab === "inbox" && chrome.query === "") {
-            var cutoff = Date.now() - 3600000;
             for (var i = 0; i < out.length; i++)
-                out[i].bucket = (out[i].unread && Date.parse(out[i].updatedAt) >= cutoff) ? "fresh" : "older";
+                out[i].bucket = Date.parse(out[i].updatedAt) > chrome.engine.lastLookedMs ? "fresh" : "older";
         }
         return out;
     }
-    readonly property string sectionRole: chrome.grouped ? "repo" : (chrome.currentTab === "inbox" && chrome.query === "" ? "bucket" : "")
+    readonly property string sectionRole: chrome.grouped ? "repo" : (chrome.currentTab === "inbox" && chrome.query === "" && chrome.engine.lastLookedMs > 0 ? "bucket" : "")
 
     ColumnLayout {
         anchors.fill: parent
@@ -205,6 +212,47 @@ Item {
                 iconName: "close"
                 tip: qsTr("Close")
                 onClicked: chrome.closeRequested()
+            }
+        }
+
+        // ══ an account that stopped updating ════════════════════════════════
+        Rectangle {
+            visible: !chrome.settingsVisible && notice.text !== ""
+            Layout.fillWidth: true
+            implicitHeight: noticeRow.implicitHeight + 12
+            radius: chrome.theme.radiusSmall
+            color: chrome.theme.wash("neutral", 0.16)
+
+            RowLayout {
+                id: noticeRow
+
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 12
+                anchors.rightMargin: 6
+                spacing: chrome.theme.spacing
+
+                Text {
+                    id: notice
+
+                    Layout.fillWidth: true
+                    text: chrome.notice
+                    color: chrome.theme.text
+                    font.pixelSize: 12
+                    wrapMode: Text.Wrap
+                }
+
+                Shared.TextButton {
+                    theme: chrome.theme
+                    text: chrome.signedOut ? chrome.words.signIn : chrome.words.retry
+                    onClicked: {
+                        if (chrome.signedOut)
+                            chrome.settingsToggled();
+                        else
+                            chrome.engine.refreshAll(false);
+                    }
+                }
             }
         }
 
@@ -434,7 +482,7 @@ Item {
                 implicitWidth: 7
                 implicitHeight: 7
                 radius: 3.5
-                color: chrome.engine.primaryError === "" ? chrome.theme.positive : chrome.engine.primaryError === Http.ERR.OFFLINE ? chrome.theme.negative : chrome.theme.neutral
+                color: chrome.engine.primaryError === "" ? (chrome.broken.length ? chrome.theme.neutral : chrome.theme.positive) : chrome.engine.primaryError === Http.ERR.OFFLINE ? chrome.theme.negative : chrome.theme.neutral
             }
 
             Text {
@@ -476,9 +524,19 @@ Item {
                 iconName: "mailRead"
                 text: qsTr("Mark all read")
                 visible: chrome.engine.badge.unread > 0
-                onClicked: chrome.engine.markAllRead(null)
+                onClicked: chrome.engine.requestMarkAllRead()
             }
         }
+    }
+
+    Shared.UndoBar {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        theme: chrome.theme
+        words: chrome.words
+        engine: chrome.engine
+        z: 10
     }
 
     // ── panes ───────────────────────────────────────────────────────────────
@@ -607,6 +665,8 @@ Item {
             return qsTr("rate limited");
         case Http.ERR.OFFLINE:
             return qsTr("offline");
+        case Http.ERR.SERVER:
+            return qsTr("server trouble");
         }
         var b = chrome.engine.badge;
         var who = chrome.engine.viewerLogin;
@@ -617,18 +677,39 @@ Item {
         return who + " · " + core + (extra > 0 ? " · " + extra + qsTr(" more") : "");
     }
 
-    readonly property string freshness: {
-        if (chrome.engine.primaryError === Http.ERR.NO_TOKEN)
-            return qsTr("not configured");
-        if (chrome.engine.lastUpdateMs === 0)
-            return qsTr("waiting for first sync");
-        return Format.since(new Date(chrome.engine.lastUpdateMs).toISOString());
+    readonly property string freshness: chrome.words.freshness()
+
+    readonly property string notice: {
+        switch (chrome.engine.primaryError) {
+        case Http.ERR.NO_TOKEN:
+            return "";
+        case Http.ERR.AUTH:
+            return qsTr("Your token was rejected. It may have expired or been revoked.");
+        case Http.ERR.RATE_LIMIT:
+            return qsTr("The request limit is used up. Checking again when it resets.");
+        case Http.ERR.OFFLINE:
+            return qsTr("You look offline.");
+        case Http.ERR.SERVER:
+            return qsTr("The server is having trouble.");
+        }
+        return chrome.broken.length ? chrome.words.broken(chrome.broken) : "";
     }
 
     readonly property string emptyText: {
         if (chrome.engine.primaryError === Http.ERR.NO_TOKEN)
-            return qsTr("Add a GitHub token in settings to start syncing.");
-        if (!chrome.engine.everLoaded)
+            return qsTr("Add an account in settings to start syncing.");
+        var slot = chrome.currentTab === "pulls" || chrome.currentTab === "issues" ? "search" : chrome.currentTab;
+        switch (chrome.engine.errorFor(slot)) {
+        case "":
+            break;
+        case Http.ERR.OFFLINE:
+            return qsTr("You look offline. Your list appears as soon as there is a connection.");
+        case Http.ERR.FORBIDDEN:
+            return qsTr("This tab needs a scope the current token does not have.");
+        default:
+            return qsTr("Not loaded yet. %1").arg(chrome.engine.messageFor(slot));
+        }
+        if (!chrome.engine.answered(slot))
             return qsTr("Syncing…");
         if (chrome.query !== "")
             return qsTr("Nothing matches “%1”.").arg(chrome.query);

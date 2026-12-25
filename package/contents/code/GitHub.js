@@ -415,7 +415,7 @@ function _runsFor(acct, names, cb) {
         return Http.empty(cb, []);
     var tasks = names.map(function (name) {
         return function (done) {
-            return Http.request(_get(acct, "/repos/" + name + "/actions/runs?per_page=3"), done);
+            return Http.request(_get(acct, "/repos/" + name + "/actions/runs?per_page=10"), done);
         };
     });
     return Http.all(tasks, function (results) {
@@ -457,6 +457,9 @@ function run(acct, raw, fallbackRepo) {
         avatarUrl: (raw.actor && raw.actor.avatar_url) || (raw.repository && raw.repository.owner && raw.repository.owner.avatar_url) || "",
         id: acct.id + ":r:" + raw.id,
         runId: raw.id,
+        workflow: raw.workflow_id || raw.name,
+        commit: raw.head_sha,
+        trigger: raw.event,
         kind: C.KIND.RUN,
         repo: repo,
         title: raw.name || raw.display_title || "workflow",

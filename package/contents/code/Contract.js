@@ -78,6 +78,12 @@ function item(spec) {
         // these mean.
         threadId: s.threadId || "",
         runId: s.runId || 0,
+        // What a pipeline is a run *of*, so a newer result can replace an
+        // older one: the workflow, the commit, and what set it off.
+        workflow: s.workflow ? String(s.workflow) : "",
+        commit: s.commit || "",
+        trigger: s.trigger || "",
+        superseded: false,
         pullNumber: s.pullNumber || 0,
         additions: s.additions !== undefined && s.additions !== null ? Number(s.additions) : null,
         deletions: s.deletions !== undefined && s.deletions !== null ? Number(s.deletions) : null,
@@ -137,6 +143,67 @@ function subjectKey(accountId, apiUrl) {
     return (accountId || "") + "|" + path;
 }
 
+/** What an item is about, whichever list it arrived in. */
+function itemKey(it) {
+    return it.kind === KIND.RUN ? runKey(it) : it.subjectKey || it.id;
+}
+
+/** One pipeline on one branch, whichever run of it this happens to be. */
+function runKey(it) {
+    return ["run", it.account, it.repo, it.workflow || it.title, it.detail].join("|");
+}
+
+/**
+ * Marks every failed run a later result has already answered.
+ *
+ * Only a pass or another failure answers one: a run that is still going, or
+ * was cancelled or skipped, says nothing about whether the branch is fixed.
+ *
+ * Two triggers on the same commit — a push and the pull request it belongs
+ * to — are two separate checks, so one passing does not excuse the other.
+ *
+ * Items are marked in place and returned for convenience.
+ */
+function supersede(runs) {
+    var latest = {};
+    var list = (runs || []).slice().sort(byRunDesc);
+    list.forEach(function (r) {
+        var key = runKey(r);
+        var newer = latest[key] || [];
+        r.superseded = r.tone === "negative" && newer.some(function (n) {
+            return !(n.commit && n.commit === r.commit && n.trigger !== r.trigger);
+        });
+        if (r.tone === "positive" || r.tone === "negative")
+            latest[key] = newer.concat([r]);
+    });
+    return runs || [];
+}
+
+/** Newest run first. Run ids only ever go up; a re-run keeps its own. */
+function byRunDesc(a, b) {
+    return (Number(b.runId) || 0) - (Number(a.runId) || 0) || byUpdatedDesc(a, b);
+}
+
+/**
+ * The newest few runs of each repository, plus every failure still standing.
+ *
+ * Without the second half a red main branch leaves the list — and the badge —
+ * as soon as three unrelated runs land on top of it.
+ */
+function trimRuns(runs, perRepo) {
+    var seen = {};
+    var keep = {};
+    supersede(runs).slice().sort(byRunDesc).forEach(function (r) {
+        var repo = r.account + "|" + r.repo;
+        seen[repo] = (seen[repo] || 0) + 1;
+        if (seen[repo] <= perRepo || (r.tone === "negative" && !r.superseded))
+            keep[r.id] = true;
+    });
+    return runs.filter(function (r) {
+        return keep[r.id];
+    });
+}
+
 function labelNames(labels) {
     return (labels || []).map(function (l) {
         return typeof l === "string" ? l : (l && (l.name || l.title)) || "";
@@ -152,7 +219,7 @@ function needsYou(it) {
     case KIND.NOTIFICATION:
         return it.unread && !!NEEDS_YOU_REASONS[it.reason];
     case KIND.RUN:
-        return it.tone === "negative" && it.yours;
+        return it.tone === "negative" && it.yours && !it.superseded;
     case KIND.PULL:
         return !!it.reviewRequested;
     default:
@@ -225,7 +292,7 @@ function badge(sections) {
         tracked: tracked,
         perTab: perTab,
         failing: (sections.actions || []).filter(function (r) {
-            return r.tone === "negative";
+            return r.tone === "negative" && !r.superseded;
         }).length,
         toReview: (sections.pulls || []).filter(function (p) {
             return p.reviewRequested;

@@ -30,7 +30,7 @@ Item {
      * the inbox gets a "new since you last looked" divider, which is the only
      * grouping that tells you something you did not already know.
      */
-    readonly property string sectionRole: view.grouped ? "repo" : (view.tab === "inbox" && view.query === "" ? "freshness" : "")
+    readonly property string sectionRole: view.grouped ? "repo" : (view.tab === "inbox" && view.query === "" && view.engine.lastLookedMs > 0 ? "freshness" : "")
 
     /** Items after chips, search and sorting — exactly what is on screen. */
     readonly property var visibleItems: {
@@ -39,9 +39,8 @@ Item {
         if (view.sectionRole === "freshness") {
             // Annotating the item is cheaper than copying the list, and these
             // objects are rebuilt from scratch on every poll anyway.
-            var cutoff = Date.now() - 60 * 60 * 1000;
             for (var i = 0; i < out.length; i++)
-                out[i].freshness = (out[i].unread && Date.parse(out[i].updatedAt) >= cutoff) ? "fresh" : "older";
+                out[i].freshness = Date.parse(out[i].updatedAt) > view.engine.lastLookedMs ? "fresh" : "older";
         }
         return out;
     }
@@ -147,7 +146,19 @@ Item {
             return {
                 icon: "network-disconnect",
                 title: i18n("Not configured"),
-                body: i18n("Add a read-only GitHub token in the widget settings.")
+                body: i18n("Add a GitHub, GitLab or Codeberg account in the widget settings.")
+            };
+        if (err === Http.ERR.OFFLINE)
+            return {
+                icon: "network-disconnect",
+                title: i18n("You look offline"),
+                body: i18n("Your list appears as soon as there is a connection. This is not an empty inbox.")
+            };
+        if (err === Http.ERR.AUTH || err === Http.ERR.RATE_LIMIT || err === Http.ERR.SERVER)
+            return {
+                icon: "dialog-warning",
+                title: i18n("Not loaded yet"),
+                body: view.engine.messageFor(slot) || i18n("The server did not answer this one.")
             };
         if (err === Http.ERR.FORBIDDEN)
             return {
@@ -161,11 +172,11 @@ Item {
                 title: i18n("No matches"),
                 body: i18n("Nothing in this tab matches “%1”.", view.query)
             };
-        if (!view.engine.everLoaded)
+        if (!view.engine.answered(slot))
             return {
                 icon: "state-sync",
                 title: i18n("Syncing…"),
-                body: i18n("Fetching your activity from GitHub.")
+                body: i18n("Fetching your activity.")
             };
         if (view.tab === "inbox")
             return {

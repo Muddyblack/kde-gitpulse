@@ -465,7 +465,7 @@ function _pipelinesFor(acct, projects, cb) {
         return Http.empty(cb, []);
     var tasks = projects.map(function (p) {
         return function (done) {
-            return Http.request(_req(acct, "/projects/" + p.id + "/pipelines?per_page=3"), done);
+            return Http.request(_req(acct, "/projects/" + p.id + "/pipelines?per_page=10"), done);
         };
     });
     return Http.all(tasks, function (results) {
@@ -501,6 +501,10 @@ function pipeline(acct, raw, project) {
         avatarUrl: project.avatar || "",
         id: acct.id + ":r:" + raw.id,
         runId: raw.id,
+        // One project, one pipeline: what set it off is not a different check.
+        workflow: "pipeline",
+        commit: raw.sha,
+        trigger: raw.source,
         kind: C.KIND.RUN,
         repo: project.name,
         title: Fmt.humanise(raw.source || "pipeline"),

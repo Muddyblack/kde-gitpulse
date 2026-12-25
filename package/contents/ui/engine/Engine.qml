@@ -109,6 +109,21 @@ QtObject {
             pulls: [],
             issues: []
         })
+    /**
+     * What the forges last said, before muting or anything done here.
+     *
+     * `sections` is always derived from this by _render(), so muting a
+     * repository, reading a thread or undoing either shows at once instead of
+     * whenever the forge next has something new to say.
+     */
+    property var _raw: ({
+            inbox: [],
+            actions: [],
+            pulls: [],
+            issues: []
+        })
+    /** Notification id → the updatedAt that was read here. */
+    property var _readHere: ({})
     /** The first account's identity — what the tray avatar and header use. */
     readonly property var viewer: engine.liveAccounts.length && engine.identities[engine.liveAccounts[0].id] ? engine.identities[engine.liveAccounts[0].id] : null
 
@@ -160,8 +175,49 @@ QtObject {
 
     /** Per-source error codes, so one forbidden endpoint cannot blank the rest. */
     property var errors: ({})
-    /** Per-account error codes, so a banner can name the account that broke. */
-    property var accountErrors: ({})
+    /** Account id → source → { error, message }, for everything failing now. */
+    property var _accountSlots: ({})
+    /** Account id → its worst { error, message, slot }. */
+    readonly property var accountErrors: {
+        var out = {};
+        for (var id in engine._accountSlots) {
+            var slots = engine._accountSlots[id];
+            for (var slot in slots) {
+                if (!out[id] || engine._rank(slots[slot].error) > engine._rank(out[id].error))
+                    out[id] = {
+                        error: slots[slot].error,
+                        message: slots[slot].message,
+                        slot: slot
+                    };
+            }
+        }
+        return out;
+    }
+    /**
+     * Accounts that are not updating at all, so the UI can name them.
+     *
+     * A missing scope is a per-tab fact and is reported there. The Profile tab
+     * can use a token of its own, so a failure there says nothing about whether
+     * the account's lists are current.
+     */
+    readonly property var brokenAccounts: engine.liveAccounts.map(function (a) {
+        var slots = engine._accountSlots[a.id] || {};
+        var worst = null;
+        for (var slot in slots) {
+            var e = slots[slot];
+            if (slot === "profile" || [Http.ERR.AUTH, Http.ERR.OFFLINE, Http.ERR.RATE_LIMIT, Http.ERR.SERVER].indexOf(e.error) < 0)
+                continue;
+            if (!worst || engine._rank(e.error) > engine._rank(worst.error))
+                worst = {
+                    account: a,
+                    error: e.error,
+                    message: e.message
+                };
+        }
+        return worst;
+    }).filter(function (b) {
+        return b !== null;
+    })
 
     /**
      * Busy is a counter, not a flag.
@@ -173,8 +229,15 @@ QtObject {
     property int _pending: 0
     readonly property bool busy: engine._pending > 0
     property bool everLoaded: false
+    /**
+     * When the popup was last closed, for "new since you last looked".
+     *
+     * Moves on close rather than on open, so the line does not disappear the
+     * moment someone opens the popup to see it. Zero until there is one.
+     */
+    property double lastLookedMs: 0
+    /** When a forge last answered. A failed check leaves it alone. */
     property double lastUpdateMs: 0
-    property double nextPollMs: 0
 
     property int rateLimit: -1
     property int rateRemaining: -1
@@ -190,7 +253,7 @@ QtObject {
         var order = ["inbox", "search", "actions", "profile"];
         for (var i = 0; i < order.length; i++) {
             var e = engine.errors[order[i]];
-            if (e === Http.ERR.AUTH || e === Http.ERR.RATE_LIMIT || e === Http.ERR.OFFLINE)
+            if (e === Http.ERR.AUTH || e === Http.ERR.RATE_LIMIT || e === Http.ERR.OFFLINE || e === Http.ERR.SERVER)
                 return e;
         }
         return "";
@@ -218,6 +281,8 @@ QtObject {
     /** Emitted with the items that newly became "needs you" since the last poll. */
     signal arrived(var items)
     signal actionFailed(string what, string message)
+    /** The last action a forge refused, until it is dismissed: { what, error, message, item }. */
+    property var failure: null
     /** The engine cannot persist anything; the host owns settings. */
     signal muteRequested(string repo)
 
@@ -254,19 +319,25 @@ QtObject {
         onTriggered: engine._nowHour = new Date().getHours()
     }
 
-    // Ids already reported, so a re-poll does not re-notify.
+    // Keys already reported, so a re-poll does not re-notify.
     property var _announced: ({})
     property var _inflight: []
+    /** Bumped by cancel(), so an aborted request cannot report as a failure. */
+    property int _epoch: 0
     /**
-     * True once every enabled source has reported at least once.
+     * "account|source" pairs that have answered at least once.
      *
-     * Without it the first load notified: the inbox committed, then Actions
-     * committed a moment later, and those Actions items looked "new" because
-     * they were not in the set the inbox had just seeded. Everything present
-     * on the first pass is backlog, not news.
+     * Everything present in a source's first answer is backlog, not news, so
+     * nothing from it is announced. Kept per account because a forge that was
+     * unreachable at login still has a backlog when it comes back.
      */
-    property bool _seeded: false
-    property var _seenSources: ({})
+    property var _seeded: ({})
+    /** Sources that have put something on screen, or tried and failed. */
+    property var _answered: ({})
+    /** True once every enabled source has answered, so "nothing here" is a fact. */
+    readonly property bool settled: ["inbox"].concat(engine.pullsEnabled || engine.issuesEnabled ? ["search"] : [], engine.actionsEnabled ? ["actions"] : []).every(function (s) {
+        return engine._answered[s] === true;
+    })
     property int _bootstrapped: 0
 
     // ── lifecycle ───────────────────────────────────────────────────────────
@@ -291,11 +362,14 @@ QtObject {
         panels = (panels || []).filter(item => item !== panel);
         if (!panels.length) {
             _restartTimer.stop();
+            settle();
             cancel();
         }
     }
 
     onPopupOpenChanged: {
+        if (!popupOpen && panels)
+            looked();
         if (!popupOpen || !panels || _restartTimer.running)
             return;
         const now = Date.now();
@@ -303,6 +377,11 @@ QtObject {
             refreshStatus();
         if (_bootstrapped && now - lastDetails >= _slowTimer.interval)
             refreshDetails();
+    }
+
+    /** The host calls this when its popup closes. */
+    function looked() {
+        lastLookedMs = Date.now();
     }
 
     function refreshDetails() {
@@ -321,20 +400,21 @@ QtObject {
         lastStatus = 0;
         engine.cancel();
         engine._bootstrapped = 0;
-        engine._seeded = false;
-        engine._seenSources = {};
+        engine._seeded = {};
+        engine._answered = {};
         Http.clearCache();
         engine.errors = {};
-        engine.accountErrors = {};
+        engine._accountSlots = {};
 
         var list = engine.accounts;
         if (!list.length) {
-            engine.sections = {
+            engine._raw = {
                 inbox: [],
                 actions: [],
                 pulls: [],
                 issues: []
             };
+            engine._render();
             engine.identities = {};
             engine.profiles = {};
             engine.everLoaded = false;
@@ -344,32 +424,63 @@ QtObject {
             return;
         }
 
-        // Identity first, and for every account at once: the login is what
-        // decides "yours" on a pipeline and what the search filters key on, so
-        // nothing else may run before it lands.
+        var known = {};
+        list.forEach(function (a) {
+            if (engine.identities[a.id])
+                known[a.id] = engine.identities[a.id];
+        });
+        engine.identities = known;
+        engine._identify(list);
+    }
+
+    /**
+     * Ask each forge who these accounts are, then poll.
+     *
+     * Identity comes first: the login is what decides "yours" on a pipeline
+     * and what the search filters key on. An account whose forge cannot be
+     * reached is reported straight away and asked again on the next tick.
+     */
+    function _identify(list) {
+        var epoch = engine._epoch;
         var left = list.length;
+        var results = new Array(list.length);
         engine._pending += 1;
-        list.forEach(function (acct) {
+        list.forEach(function (acct, i) {
             engine._track(Forge.viewer(acct, function (res) {
+                if (epoch !== engine._epoch)
+                    return;
+                results[i] = res;
                 if (res.ok && res.data) {
                     var next = {};
                     for (var k in engine.identities)
                         next[k] = engine.identities[k];
                     next[acct.id] = res.data;
                     engine.identities = next;
-                } else {
-                    engine._absorbAccount(acct, "inbox", res);
                 }
+                engine._absorbAccount(acct, "identity", res);
                 if (--left > 0)
                     return;
                 engine._pending -= 1;
                 engine._bootstrapped = Object.keys(engine.identities).length;
-                if (engine._bootstrapped > 0)
+                if (!engine._bootstrapped)
+                    engine._absorbSlot("inbox", list, results);
+                else if (results.some(r => r.ok && r.data))
                     engine.refreshAll(true);
                 else
-                    engine._touch();
+                    engine.refreshInbox();
             }));
         });
+    }
+
+    /** One inbox tick, picking up any account that has not answered yet. */
+    function _tick() {
+        var strangers = engine.accounts.filter(function (a) {
+            return !engine.identities[a.id];
+        });
+        if (strangers.length)
+            engine._identify(strangers);
+        else
+            engine.refreshInbox();
     }
 
     function refreshAll(includeSlow) {
@@ -394,6 +505,7 @@ QtObject {
 
     /** Abort every in-flight request — an account changed, or the host is closing. */
     function cancel() {
+        engine._epoch += 1;
         engine._inflight.forEach(function (x) {
             try {
                 if (x)
@@ -410,6 +522,9 @@ QtObject {
     // it, merge what came back, and record the worst error. `_fanOut` is that
     // shape, written once.
 
+    /** Stands in for the network in tests/engine-behaviour.qml; null otherwise. */
+    property var _fanOutCall: null
+
     /**
      * Run `call(account, done)` for every account supporting `source` and
      * hand the merged results to `finish(perAccount)`.
@@ -422,17 +537,22 @@ QtObject {
             finish([], []);
             return;
         }
+        var epoch = engine._epoch;
         engine._pending += 1;
         var results = new Array(list.length);
         var left = list.length;
         list.forEach(function (acct, i) {
-            engine._track(call(acct, function (res) {
+            engine._track((engine._fanOutCall ? (a, done) => engine._fanOutCall(done) : call)(acct, function (res) {
+                if (epoch !== engine._epoch)
+                    return;
                 results[i] = res;
                 engine._absorbAccount(acct, slot, res);
                 if (--left > 0)
                     return;
                 engine._pending -= 1;
                 engine._absorbSlot(slot, list, results);
+                if (results.some(engine._usable))
+                    engine._touch();
                 finish(results, list);
             }));
         });
@@ -445,56 +565,90 @@ QtObject {
                 includeRead: engine.includeRead,
                 perPage: 50
             }, done);
-        }, function (results) {
-            var items = [];
+        }, function (results, list) {
+            // Nobody answered: what is on screen is still the best there is,
+            // and an empty list would claim an inbox that was never seen.
+            if (!results.some(engine._usable))
+                return;
+            var items = engine._carry(engine._raw.inbox, list, results);
             var changed = false;
             results.forEach(function (res) {
-                if (!res.ok || !res.data)
+                if (!engine._usable(res))
                     return;
                 if (!res.notModified)
                     changed = true;
                 items = items.concat(res.data);
             });
-            engine._sourceSeen("inbox");
-            if (!results.length || (!changed && engine.everLoaded)) {
-                engine._touch();
+            if (!changed && engine._answered.inbox)
+                return;
+            engine._commit("inbox", {
+                inbox: items
+            }, list, results);
+        });
+    }
+
+    /** True when `res` carries an answer, even an incomplete one. */
+    function _usable(res) {
+        if (!res || !res.ok || !res.data)
+            return false;
+        // Several requests stand behind one pipeline answer. When none of them
+        // got through the list is empty because of the error, not despite it.
+        return !res.error || (res.data.length === undefined ? res.data.pulls.length + res.data.issues.length : res.data.length) > 0;
+    }
+
+    /**
+     * The part of `previous` this round of answers does not speak for.
+     *
+     * An account that failed keeps the rows it had — the banner says they may
+     * be old — and one that answered in part keeps the repositories missing
+     * from the answer.
+     */
+    function _carry(previous, list, results, answer) {
+        var states = {};
+        list.forEach(function (acct, i) {
+            var res = results[i];
+            if (!engine._usable(res)) {
+                states[acct.id] = "all";
                 return;
             }
-            engine._commit("inbox", engine._filterRepos(items));
+            if (!res.error)
+                return;
+            var repos = {};
+            (answer ? answer(res.data) : res.data).forEach(function (it) {
+                repos[it.repo] = true;
+            });
+            states[acct.id] = repos;
+        });
+        return (previous || []).filter(function (it) {
+            var state = states[it.account];
+            return state === "all" || (state !== undefined && !state[it.repo]);
         });
     }
 
     function refreshSearch() {
-        if (!engine.pullsEnabled && !engine.issuesEnabled) {
-            engine._sourceSeen("search");
+        if (!engine.pullsEnabled && !engine.issuesEnabled)
             return;
-        }
         engine._fanOut("search", "pulls", function (acct, done) {
             return Forge.work(acct, {
                 pulls: engine.pullsEnabled,
                 issues: engine.issuesEnabled
             }, done);
-        }, function (results) {
-            var pulls = [];
-            var issues = [];
-            var any = false;
+        }, function (results, list) {
+            if (!results.some(engine._usable))
+                return;
+            var pulls = engine._carry(engine._raw.pulls, list, results, data => data.pulls || []);
+            var issues = engine._carry(engine._raw.issues, list, results, data => data.issues || []);
             results.forEach(function (res) {
-                if (!res.ok || !res.data)
+                if (!engine._usable(res))
                     return;
-                any = true;
                 pulls = pulls.concat(res.data.pulls || []);
                 issues = issues.concat(res.data.issues || []);
             });
-            engine._sourceSeen("search");
-            if (!any)
-                return; // keep the previous list rather than blanking it
 
-            var next = engine._cloneSections();
-            if (engine.pullsEnabled)
-                next.pulls = engine._filterRepos(pulls);
-            if (engine.issuesEnabled)
-                next.issues = engine._filterRepos(issues);
-            engine._publish(next);
+            engine._commit("search", {
+                pulls: engine.pullsEnabled ? pulls : [],
+                issues: engine.issuesEnabled ? issues : []
+            }, list, results);
         });
     }
 
@@ -506,19 +660,17 @@ QtObject {
                 count: engine.watchRepoCount,
                 includeOrgs: engine.includeOrgRepos
             }, done);
-        }, function (results) {
-            var runs = [];
-            var any = false;
-            results.forEach(function (res) {
-                if (!res.ok || !res.data)
-                    return;
-                any = true;
-                runs = runs.concat(res.data);
-            });
-            engine._sourceSeen("actions");
-            if (!any && engine.everLoaded)
+        }, function (results, list) {
+            if (!results.some(engine._usable))
                 return;
-            engine._commit("actions", engine._filterRepos(runs));
+            var runs = engine._carry(engine._raw.actions, list, results);
+            results.forEach(function (res) {
+                if (engine._usable(res))
+                    runs = runs.concat(res.data);
+            });
+            engine._commit("actions", {
+                actions: Contract.trimRuns(runs, 3)
+            }, list, results);
         });
     }
 
@@ -692,29 +844,132 @@ QtObject {
         var acct = engine.accountFor(item.account);
         if (!acct)
             return;
-        engine._setUnread(item.id, false);
+        engine._setRead([item], true);
+        engine._render(true);
         Forge.markRead(acct, item, function (res) {
-            if (!res.ok) {
-                engine._setUnread(item.id, true); // put it back, honestly
-                engine.actionFailed("mark-read", res.message || res.error);
-            }
+            if (res.ok)
+                return;
+            engine._setRead([item], false); // put it back, honestly
+            engine._render(true);
+            engine._fail("mark-read", res, item);
         });
     }
 
-    function markUnreadLocally(item) {
-        // No forge has a "mark unread" endpoint, so this is a local-only undo
-        // of an optimistic update that has not been sent yet.
-        engine._setUnread(item.id, true);
+    /** Remember, or forget, that these notifications were read here. */
+    function _setRead(items, read) {
+        var next = {};
+        for (var k in engine._readHere)
+            next[k] = engine._readHere[k];
+        items.forEach(function (it) {
+            if (read)
+                next[it.id] = it.updatedAt;
+            else
+                delete next[it.id];
+        });
+        engine._readHere = next;
     }
 
-    /**
-     * Marks everything read, on every account.
-     *
-     * The caller is expected to defer this behind an undo window: the API call
-     * cannot be reversed, so the only real undo is one that never fires.
-     */
-    function markAllRead(cb) {
+    // ── undo ────────────────────────────────────────────────────────────────
+    //
+    // No forge has a "mark unread" endpoint, so undo cannot be a compensating
+    // call. The only honest undo is one where the request has not been sent
+    // yet. The window lives here rather than in a popup, so every way of
+    // starting an action gets it and closing the popup does not lose it.
+
+    /** Seconds an action waits before it is sent. Zero sends immediately. */
+    property int undoWindowSec: 6
+    /** The action still inside its window — { kind, title, count } — or null. */
+    property var pendingAction: null
+    property int undoLeft: 0
+    property var _pendingCommit: null
+    property var _pendingRevert: null
+
+    readonly property Timer _undoTimer: Timer {
+        interval: 1000
+        repeat: true
+        onTriggered: {
+            engine.undoLeft -= 1;
+            if (engine.undoLeft <= 0)
+                engine.settle();
+        }
+    }
+
+    /** Hold `commit` back for the undo window; `revert` runs if it is undone. */
+    function _offerUndo(info, commit, revert) {
+        engine.settle(); // the one before it is final now
+        engine.failure = null;
+        if (engine.undoWindowSec <= 0) {
+            commit();
+            return;
+        }
+        engine._pendingCommit = commit;
+        engine._pendingRevert = revert;
+        engine.pendingAction = info;
+        engine.undoLeft = engine.undoWindowSec;
+        engine._undoTimer.restart();
+    }
+
+    /** Send the waiting action now. */
+    function settle() {
+        var commit = engine._pendingCommit;
+        engine._clearPending();
+        if (commit)
+            commit();
+    }
+
+    function undo() {
+        var revert = engine._pendingRevert;
+        engine._clearPending();
+        if (revert)
+            revert();
+    }
+
+    function _clearPending() {
+        engine._undoTimer.stop();
+        engine.pendingAction = null;
+        engine._pendingCommit = null;
+        engine._pendingRevert = null;
+    }
+
+    function _fail(what, res, item) {
+        engine.failure = {
+            what: what,
+            error: res.error,
+            message: res.message || "",
+            item: item || null
+        };
+        engine.actionFailed(what, res.message || res.error);
+    }
+
+    /** Mark everything read, after the undo window. */
+    function requestMarkAllRead() {
+        if (!engine.badge.unread)
+            return;
+        // Read up to the moment of asking: whatever arrives while the window
+        // is still open has not been seen by anyone.
         var stamp = new Date().toISOString();
+        var items = engine._raw.inbox.filter(it => it.unread && !(engine._readHere[it.id] >= it.updatedAt));
+        engine._setRead(items, true);
+        engine._render(true);
+        var putBack = function () {
+            engine._setRead(items, false);
+            engine._render(true);
+        };
+        engine._offerUndo({
+            kind: "read-all",
+            title: "",
+            count: items.length
+        }, function () {
+            engine.markAllRead(function (ok) {
+                if (!ok)
+                    putBack();
+            }, stamp);
+        }, putBack);
+    }
+
+    /** Marks everything read, on every account, immediately. */
+    function markAllRead(cb, since) {
+        var stamp = since || new Date().toISOString();
         var list = engine.liveAccounts.filter(function (a) {
             return Forge.capabilities(a).markAllRead;
         });
@@ -729,7 +984,7 @@ QtObject {
             Forge.markAllRead(acct, stamp, function (res) {
                 if (!res.ok) {
                     allOk = false;
-                    engine.actionFailed("mark-all-read", res.message || res.error);
+                    engine._fail("mark-all-read", res, null);
                 }
                 if (--left > 0)
                     return;
@@ -747,7 +1002,7 @@ QtObject {
             return;
         Forge.unsubscribe(acct, item, function (res) {
             if (!res.ok)
-                engine.actionFailed("unsubscribe", res.message || res.error);
+                engine._fail("unsubscribe", res, item);
             else
                 engine.markRead(item);
         });
@@ -759,25 +1014,10 @@ QtObject {
             return;
         Forge.rerun(acct, item, function (res) {
             if (!res.ok)
-                engine.actionFailed("rerun", res.message || res.error);
+                engine._fail("rerun", res, item);
             else
                 engine.refreshActions();
         });
-    }
-
-    function _setUnread(id, unread) {
-        var next = engine._cloneSections();
-        next.inbox = next.inbox.map(function (i) {
-            if (i.id !== id)
-                return i;
-            var copy = {};
-            for (var k in i)
-                copy[k] = i[k];
-            copy.unread = unread;
-            copy.tone = unread ? Contract.reasonTone(copy.reason) : "muted";
-            return copy;
-        });
-        engine._publish(next);
     }
 
     // ── plumbing ────────────────────────────────────────────────────────────
@@ -793,55 +1033,73 @@ QtObject {
         engine._inflight.push(handle);
     }
 
-    function _cloneSections() {
-        return {
-            inbox: engine.sections.inbox || [],
-            actions: engine.sections.actions || [],
-            pulls: engine.sections.pulls || [],
-            issues: engine.sections.issues || []
-        };
+    /** Take in what `slot` just answered, and show it. */
+    function _commit(slot, lists, list, results) {
+        var next = {};
+        for (var k in engine._raw)
+            next[k] = lists[k] || engine._raw[k];
+        engine._raw = next;
+        engine.everLoaded = true;
+        engine._render();
+        engine._markSeeded(slot, list, results);
     }
 
-    function _commit(slot, items) {
-        var next = engine._cloneSections();
-        next[slot] = items;
-        engine._publish(next);
-    }
-
-    function _publish(next) {
+    /**
+     * Derive everything on screen from what the forges said.
+     *
+     * `silent` is for changes made here: an item the user just brought back
+     * is not news to them.
+     */
+    function _render(silent) {
+        var next = {};
+        for (var slot in engine._raw)
+            next[slot] = engine._filterRepos(engine._raw[slot]).map(engine._present);
+        Contract.supersede(next.actions);
         engine.badge = Contract.badge(next); // also runs cross-tab dedupe
         engine.sections = next;
-        engine.everLoaded = true;
-        engine._touch();
-        engine._announce(next);
+        engine._announce(next, silent);
+    }
+
+    /** A copy of one raw item with what happened here applied to it. */
+    function _present(raw) {
+        var it = {};
+        for (var k in raw)
+            it[k] = raw[k];
+        if (it.unread && engine._readHere[it.id] >= it.updatedAt) {
+            it.unread = false;
+            it.tone = "muted";
+        }
+        return it;
     }
 
     function _touch() {
         engine.lastUpdateMs = Date.now();
-        engine.nextPollMs = engine.lastUpdateMs + engine.inboxIntervalSec * 1000;
     }
 
-    /** The set of sources that must have reported before news counts as news. */
-    readonly property var _expectedSources: {
-        var want = ["inbox"];
-        if (engine.pullsEnabled || engine.issuesEnabled)
-            want.push("search");
-        if (engine.actionsEnabled)
-            want.push("actions");
-        return want;
+    function _markSeeded(slot, list, results) {
+        var next = {};
+        for (var k in engine._seeded)
+            next[k] = true;
+        list.forEach(function (acct, i) {
+            if (engine._usable(results[i]))
+                next[acct.id + "|" + slot] = true;
+        });
+        engine._seeded = next;
     }
 
-    function _sourceSeen(name) {
-        if (engine._seeded || engine._seenSources[name])
+    /** True once `slot` has answered, even if the answer was an error. */
+    function answered(slot) {
+        return engine._answered[slot] === true;
+    }
+
+    function _markAnswered(slot) {
+        if (engine._answered[slot])
             return;
         var next = {};
-        for (var k in engine._seenSources)
-            next[k] = engine._seenSources[k];
-        next[name] = true;
-        engine._seenSources = next;
-        engine._seeded = engine._expectedSources.every(function (s) {
-            return next[s];
-        });
+        for (var k in engine._answered)
+            next[k] = true;
+        next[slot] = true;
+        engine._answered = next;
     }
 
     /**
@@ -851,21 +1109,28 @@ QtObject {
      * than appended to, which both bounds it — it used to grow for the life of
      * the session — and lets an item that genuinely comes back announce again.
      */
-    function _announce(next) {
+    function _announce(next, silent) {
         var fresh = [];
         var live = {};
+        var source = {
+            inbox: "inbox",
+            actions: "actions",
+            pulls: "search"
+        };
         ["inbox", "actions", "pulls"].forEach(function (slot) {
             (next[slot] || []).forEach(function (item) {
                 if (!item.counts)
                     return;
-                live[item.id] = true;
-                if (!engine._announced[item.id])
+                // By subject, not by id: a review request is one piece of news
+                // whether the notification or the pull request carries it.
+                var key = Contract.itemKey(item);
+                live[key] = true;
+                if (!engine._announced[key] && engine._seeded[item.account + "|" + source[slot]])
                     fresh.push(item);
             });
         });
         engine._announced = live;
-        // The first full pass is the user's existing backlog, not news.
-        if (fresh.length && engine._seeded && !engine.quiet)
+        if (fresh.length && !silent && !engine.quiet)
             engine.arrived(fresh);
     }
 
@@ -877,17 +1142,33 @@ QtObject {
             engine.rateResetMs = res.rate.reset > 0 ? res.rate.reset * 1000 : 0;
         }
         var next = {};
-        for (var k in engine.accountErrors)
-            next[k] = engine.accountErrors[k];
-        if (res.ok || !res.error)
-            delete next[acct.id];
-        else
-            next[acct.id] = {
+        for (var id in engine._accountSlots)
+            next[id] = engine._accountSlots[id];
+        var slots = {};
+        for (var s in next[acct.id] || {}) {
+            if (s !== slot)
+                slots[s] = next[acct.id][s];
+        }
+        if (res.error)
+            slots[slot] = {
                 error: res.error,
-                message: res.message || "",
-                slot: slot
+                message: res.message || ""
             };
-        engine.accountErrors = next;
+        next[acct.id] = slots;
+        engine._accountSlots = next;
+    }
+
+    /** How much an error matters when several compete for one line of text. */
+    function _rank(error) {
+        return ({
+                auth: 4,
+                rate_limit: 3,
+                offline: 3,
+                server: 2,
+                forbidden: 1,
+                not_found: 1,
+                parse: 1
+            })[error] || 0;
     }
 
     /**
@@ -902,15 +1183,6 @@ QtObject {
         var worst = "";
         var message = "";
         var anyOk = false;
-        var rank = {
-            auth: 4,
-            rate_limit: 3,
-            offline: 3,
-            server: 2,
-            forbidden: 1,
-            not_found: 1,
-            parse: 1
-        };
         results.forEach(function (res) {
             if (!res) {
                 return;
@@ -919,12 +1191,13 @@ QtObject {
                 anyOk = true;
                 return;
             }
-            if ((rank[res.error] || 0) > (rank[worst] || 0)) {
+            if (engine._rank(res.error) > engine._rank(worst)) {
                 worst = res.error;
                 message = res.message || "";
             }
         });
         engine._setError(slot, anyOk ? "" : worst, anyOk ? "" : message);
+        engine._markAnswered(slot);
     }
 
     function _setError(slot, code, message) {
@@ -990,7 +1263,7 @@ QtObject {
         interval: Math.max(30, engine.inboxIntervalSec) * 1000
         repeat: true
         running: engine.active && (!engine.panels || engine.panels.length > 0) && engine.configured && engine.primaryError !== Http.ERR.RATE_LIMIT
-        onTriggered: engine.refreshInbox()
+        onTriggered: engine._tick()
     }
 
     readonly property Timer _searchTimer: Timer {
@@ -1026,9 +1299,10 @@ QtObject {
      * wakes it up a few seconds after the forge says the window rolls over.
      */
     readonly property Timer _resumeTimer: Timer {
-        interval: Math.max(5000, engine.rateResetMs - Date.now() + 5000)
+        // A secondary limit names no reset time; a minute is what GitHub asks for.
+        interval: engine.rateResetMs > 0 ? Math.max(5000, engine.rateResetMs - Date.now() + 5000) : 60000
         repeat: false
-        running: engine.primaryError === Http.ERR.RATE_LIMIT && engine.rateResetMs > 0
+        running: engine.primaryError === Http.ERR.RATE_LIMIT
         onTriggered: {
             engine._setError("inbox", "", "");
             engine._setError("search", "", "");
@@ -1051,4 +1325,6 @@ QtObject {
 
     onAccountsJsonChanged: engine._restartTimer.restart()
     onCliTokenChanged: engine._restartTimer.restart()
+    onMutedReposChanged: engine._render(true)
+    onRepoAllowlistChanged: engine._render(true)
 }

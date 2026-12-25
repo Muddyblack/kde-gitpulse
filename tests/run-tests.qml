@@ -76,6 +76,103 @@ QtObject {
             return new Date(now - ms).toISOString();
         }
 
+        // ── superseded pipelines ────────────────────────────────────────────
+        describe("a fixed pipeline stops needing you");
+        var runOf = function (id, conclusion, extra) {
+            var raw = {
+                id: id,
+                workflow_id: 7,
+                name: "ci",
+                event: "push",
+                head_sha: "sha" + id,
+                status: conclusion === "" ? "in_progress" : "completed",
+                conclusion: conclusion,
+                head_branch: "main",
+                updated_at: ago((100 - id) * MIN),
+                repository: {
+                    full_name: "me/app"
+                }
+            };
+            for (var k in extra || {})
+                raw[k] = extra[k];
+            return GH.run(ACC, raw);
+        };
+        var failing = function (runs) {
+            return Contract.badge({
+                inbox: [],
+                pulls: [],
+                issues: [],
+                actions: Contract.supersede(runs)
+            }).needsYou;
+        };
+        eq("two failures then a pass count for nothing", failing([runOf(3, "success"), runOf(2, "failure"), runOf(1, "failure")]), 0);
+        eq("two failures in a row are one problem", failing([runOf(2, "failure"), runOf(1, "failure")]), 1);
+        eq("order in the answer does not matter", failing([runOf(1, "failure"), runOf(3, "success"), runOf(2, "failure")]), 0);
+        eq("a failure after a pass counts", failing([runOf(2, "failure"), runOf(1, "success")]), 1);
+        eq("a newer run still going does not clear it", failing([runOf(2, ""), runOf(1, "failure")]), 1);
+        eq("nor does a cancelled one", failing([runOf(2, "cancelled"), runOf(1, "failure")]), 1);
+        eq("nor a skipped one", failing([runOf(2, "skipped"), runOf(1, "failure")]), 1);
+        eq("another branch passing changes nothing", failing([runOf(2, "success", {
+                head_branch: "dev"
+            }), runOf(1, "failure")]), 1);
+        eq("another workflow passing changes nothing", failing([runOf(2, "success", {
+                workflow_id: 8
+            }), runOf(1, "failure")]), 1);
+        eq("the pull request check passing does not excuse the push check", failing([runOf(2, "success", {
+                event: "pull_request",
+                head_sha: "same"
+            }), runOf(1, "failure", {
+                head_sha: "same"
+            })]), 1);
+        eq("the breakdown agrees with the badge", Contract.badge({
+            actions: Contract.supersede([runOf(3, "success"), runOf(2, "failure")])
+        }).failing, 0);
+        var buried = [runOf(1, "failure")];
+        for (var b = 2; b < 8; b++)
+            buried.push(runOf(b, "success", {
+                workflow_id: 100 + b
+            }));
+        var trimmed = Contract.trimRuns(buried, 3);
+        eq("only the newest few runs are listed", trimmed.length, 4);
+        ok("but a standing failure is never pushed out", trimmed.some(function (r) {
+            return r.runId === 1;
+        }));
+        eq("GitLab: a passing pipeline clears the branch", failing([GL.pipeline(GLA, {
+                id: 2,
+                status: "success",
+                ref: "main",
+                source: "web",
+                sha: "b"
+            }, {
+                name: "me/app"
+            }), GL.pipeline(GLA, {
+                id: 1,
+                status: "failed",
+                ref: "main",
+                source: "push",
+                sha: "a"
+            }, {
+                name: "me/app"
+            })]), 0);
+        eq("Forgejo: another job passing does not clear this one", failing([FJ.task(CBA, {
+                id: 2,
+                name: "lint",
+                workflow_id: "ci.yml",
+                status: "success",
+                head_branch: "main"
+            }, "me/app"), FJ.task(CBA, {
+                id: 1,
+                name: "build",
+                workflow_id: "ci.yml",
+                status: "failure",
+                head_branch: "main"
+            }, "me/app")]), 1);
+
+        describe("server addresses");
+        eq("a bare host gets https", Http.trimHost("git.example.com/"), "https://git.example.com");
+        eq("an explicit scheme is kept", Http.trimHost("http://localhost:3000"), "http://localhost:3000");
+        eq("nothing stays nothing", Http.trimHost("  "), "");
+
         // ── runtime ─────────────────────────────────────────────────────────
         describe("runtime capabilities");
         var caps = Http.capabilities();

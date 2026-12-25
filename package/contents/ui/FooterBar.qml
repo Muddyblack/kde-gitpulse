@@ -16,6 +16,7 @@ PlasmaExtras.PlasmoidHeading {
     id: footer
 
     required property var engine
+    required property var words
     signal markAllRead
 
     position: PlasmaExtras.PlasmoidHeading.Position.Footer
@@ -30,32 +31,19 @@ PlasmaExtras.PlasmoidHeading {
         onTriggered: footer.tick++
     }
 
-    readonly property string freshness: {
-        if (footer.tick < 0)
-            return "";
-        switch (footer.engine.primaryError) {
-        case Http.ERR.NO_TOKEN:
-            return i18n("not configured");
-        case Http.ERR.OFFLINE:
-            return footer.engine.lastUpdateMs > 0 ? i18n("offline · cache %1 old", Fmt.relative(new Date(footer.engine.lastUpdateMs).toISOString())) : i18n("offline");
-        case Http.ERR.RATE_LIMIT:
-            return i18n("paused · last %1", Fmt.since(new Date(footer.engine.lastUpdateMs).toISOString()));
-        }
-        if (footer.engine.lastUpdateMs === 0)
-            return i18n("waiting for first sync");
-        return i18n("updated %1", Fmt.since(new Date(footer.engine.lastUpdateMs).toISOString()));
-    }
+    readonly property string freshness: footer.tick < 0 ? "" : footer.words.freshness()
 
     readonly property string freshTone: {
         switch (footer.engine.primaryError) {
         case Http.ERR.OFFLINE:
         case Http.ERR.AUTH:
+        case Http.ERR.SERVER:
             return "negative";
         case Http.ERR.RATE_LIMIT:
         case Http.ERR.NO_TOKEN:
             return "neutral";
         default:
-            return "positive";
+            return footer.engine.brokenAccounts.length > 0 ? "neutral" : "positive";
         }
     }
 

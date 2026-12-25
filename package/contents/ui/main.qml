@@ -226,6 +226,11 @@ PlasmoidItem {
     }
     Binding {
         target: root.engine
+        property: "undoWindowSec"
+        value: Plasmoid.configuration.undoWindowSec
+    }
+    Binding {
+        target: root.engine
         property: "copilotOrg"
         value: Plasmoid.configuration.copilotOrg
     }
@@ -353,7 +358,11 @@ PlasmoidItem {
             text: i18n("Mark All as Read")
             icon.name: "mail-mark-read"
             enabled: root.engine.badge.unread > 0
-            onTriggered: root.engine.markAllRead(null)
+            // The popup is where the undo is, so the menu opens it.
+            onTriggered: {
+                root.expanded = true;
+                root.engine.requestMarkAllRead();
+            }
         },
         PlasmaCore.Action {
             isSeparator: true

@@ -9,7 +9,7 @@ import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.extras as PlasmaExtras
 import org.kde.plasma.plasmoid
 
-import "../code/Contract.js" as Contract
+import "shared" as Shared
 
 PlasmaExtras.Representation {
     id: popup
@@ -40,8 +40,9 @@ PlasmaExtras.Representation {
         popup.searchActive = false;
     }
 
-    function beginMarkAllRead() {
-        toast.begin(i18np("Marked %1 notification as read", "Marked %1 notifications as read", popup.engine.badge.unread));
+    readonly property Tones tones: Tones {}
+    readonly property Words words: Words {
+        engine: popup.engine
     }
 
     Layout.minimumWidth: Kirigami.Units.gridUnit * 22
@@ -104,6 +105,7 @@ PlasmaExtras.Representation {
 
         Banner {
             engine: popup.engine
+            words: popup.words
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.smallSpacing
             onConfigure: Plasmoid.internalAction("configure").trigger()
@@ -151,7 +153,8 @@ PlasmaExtras.Representation {
 
     footer: FooterBar {
         engine: popup.engine
-        onMarkAllRead: popup.beginMarkAllRead()
+        words: popup.words
+        onMarkAllRead: popup.engine.requestMarkAllRead()
     }
 
     contentItem: Item {
@@ -173,18 +176,15 @@ PlasmaExtras.Representation {
             }
         }
 
-        UndoToast {
-            id: toast
-
+        Shared.UndoBar {
+            theme: popup.tones
+            words: popup.words
+            engine: popup.engine
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.margins: Kirigami.Units.smallSpacing
-            windowSec: Plasmoid.configuration.undoWindowSec
             z: 10
-
-            onCommitted: popup.engine.markAllRead(null)
-            onUndone: popup.engine.refreshInbox()
         }
 
         ShortcutSheet {
@@ -286,7 +286,7 @@ PlasmaExtras.Representation {
             break;
         case Qt.Key_M:
             if (event.modifiers & Qt.ShiftModifier) {
-                popup.beginMarkAllRead();
+                popup.engine.requestMarkAllRead();
                 event.accepted = true;
             }
             break;

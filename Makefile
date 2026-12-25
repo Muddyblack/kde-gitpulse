@@ -70,6 +70,7 @@ test: ## run the shared-core unit tests (needs the `qml` runtime)
 	@# on systemd distributions and the run looks silent but passing.
 	@$(TEST_ENV) $(QMLRUN) tests/run-tests.qml
 	@$(TEST_ENV) $(QMLRUN) tests/engine-smoke.qml
+	@$(TEST_ENV) $(QMLRUN) tests/engine-behaviour.qml
 	@# Renders both whole UIs offscreen. Nothing may print a binding error, and
 	@# each run must reach its own "rendered everything" line.
 	@out="$$($(TEST_ENV) $(QMLRUN) tests/hyprland-smoke.qml 2>&1)"; \

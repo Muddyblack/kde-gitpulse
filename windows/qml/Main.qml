@@ -13,7 +13,11 @@ Window {
     title: "GitPulse"
     color: "transparent"
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
-    onPopupVisibleChanged: visible = popupVisible
+    onPopupVisibleChanged: {
+        visible = popupVisible;
+        if (!popupVisible)
+            core.looked();
+    }
     onVisibleChanged: popupVisible = visible
     readonly property string iconDir: Qt.resolvedUrl("../../package/contents/icons/")
     property bool popupVisible: false
