@@ -345,15 +345,23 @@ QtObject {
     readonly property var tabs: [
         {
             id: "you",
-            label: i18n("For you")
+            label: i18n("For you"),
+            icon: "you"
         },
         {
             id: "browse",
-            label: i18n("Browse")
+            label: i18n("Browse"),
+            icon: "browse"
         },
         {
             id: "profile",
-            label: i18n("Profile")
+            label: i18n("Profile"),
+            icon: "profile"
+        },
+        {
+            id: "status",
+            label: i18n("Status"),
+            icon: "status"
         }
     ]
 

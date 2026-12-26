@@ -22,7 +22,11 @@ QtObject {
                 fix: "dialog-error",
                 yours: "vcs-merge",
                 bots: "vcs-merge-request",
-                assigned: "view-task"
+                assigned: "view-task",
+                you: "mail-message",
+                browse: "search",
+                profile: "user-identity",
+                status: "network-server"
             })[role] || role;
     }
 

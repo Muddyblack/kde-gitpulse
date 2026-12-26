@@ -91,6 +91,28 @@ PlasmaExtras.Representation {
         }
     }
 
+    readonly property string headerSummary: {
+        switch (popup.engine.primaryError) {
+        case Http.ERR.NO_TOKEN:
+            return i18n("Not configured");
+        case Http.ERR.AUTH:
+            return i18n("Token rejected");
+        case Http.ERR.RATE_LIMIT:
+            return i18n("Rate limited");
+        case Http.ERR.OFFLINE:
+            return i18n("Offline");
+        case Http.ERR.SERVER:
+            return i18n("Server trouble");
+        }
+        var b = popup.engine.badge;
+        var who = popup.engine.viewerLogin;
+        if (b.needsYou === 0)
+            return who ? i18n("%1 · nothing needs you", who) : i18n("Nothing needs you");
+        var extra = Math.max(0, b.unread - b.perTab.inbox);
+        var core = i18np("%1 needs you", "%1 need you", b.needsYou);
+        return extra > 0 ? i18n("%1 · %2 · %3 more unread", who, core, extra) : i18n("%1 · %2", who, core);
+    }
+
     header: PlasmaExtras.PlasmoidHeading {
         id: heading
 
@@ -116,9 +138,41 @@ PlasmaExtras.Representation {
             engine: popup.engine
             tabs: popup.host.tabs
             currentTab: popup.tab
+            titleOverride: i18n("Gitpulse")
+            subtitleOverride: popup.headerSummary
+            leading: headerAvatar
+            showSearch: true
+            showGroup: true
+            grouped: popup.grouped
             onTabPicked: id => popup.host.currentTab = id
+            onSearchRequested: {
+                popup.host.currentTab = "browse";
+                Qt.callLater(function () {
+                    if (view.item && view.item.focusSearch)
+                        view.item.focusSearch();
+                });
+            }
+            onGroupToggled: popup.toggleGroup()
             onConfigure: popup.configure()
         }
+    }
+
+    Component {
+        id: headerAvatar
+
+        Avatar {
+            login: popup.engine.viewerLogin
+            source: popup.engine.avatarSource
+            implicitWidth: Kirigami.Units.iconSizes.smallMedium
+            implicitHeight: Kirigami.Units.iconSizes.smallMedium
+        }
+    }
+
+    footer: FooterBar {
+        visible: popup.signedIn
+        engine: popup.engine
+        glass: popup.glass
+        onMarkAllRead: popup.engine.markAllRead()
     }
 
     contentItem: Item {
@@ -127,7 +181,7 @@ PlasmaExtras.Representation {
 
             anchors.fill: parent
             focus: true
-            sourceComponent: !popup.signedIn ? firstRun : popup.tab === "browse" ? browse : popup.tab === "profile" ? profile : forYou
+            sourceComponent: !popup.signedIn ? firstRun : popup.tab === "browse" ? browse : popup.tab === "profile" ? profile : popup.tab === "status" ? statusPane : forYou
             onLoaded: item.forceActiveFocus()
         }
 

@@ -22,7 +22,7 @@ Rectangle {
     visible: bar.pending !== null || bar.failure !== null
     implicitHeight: row.implicitHeight + bar.theme.fontSize
     radius: bar.theme.radiusSmall
-    color: bar.theme.raised
+    color: Qt.rgba(bar.theme.surface.r, bar.theme.surface.g, bar.theme.surface.b, 0.94)
     border.width: 1
     border.color: bar.failed ? bar.theme.of("negative") : bar.theme.outline
 

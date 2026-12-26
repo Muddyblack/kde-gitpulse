@@ -308,10 +308,13 @@ function place(id) {
         };
     case "profile":
     case "copilot":
-    case "status":
         return {
             tab: "profile",
             pane: id
+        };
+    case "status":
+        return {
+            tab: "status"
         };
     default:
         return {

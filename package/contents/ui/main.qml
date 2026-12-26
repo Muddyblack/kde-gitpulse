@@ -27,12 +27,12 @@ PlasmoidItem {
     /** What Browse can show; "inbox" is always on. */
     readonly property var kinds: ["inbox"].concat(Plasmoid.configuration.pullsEnabled ? ["pulls"] : [], Plasmoid.configuration.issuesEnabled ? ["issues"] : [], Plasmoid.configuration.actionsEnabled ? ["actions"] : [])
     /** What the Profile tab can show. */
-    readonly property var panes: [].concat(Plasmoid.configuration.profileEnabled ? ["profile"] : [], Plasmoid.configuration.copilotEnabled ? ["copilot"] : [], Plasmoid.configuration.statusEnabled ? ["status"] : [])
+    readonly property var panes: [].concat(Plasmoid.configuration.profileEnabled ? ["profile"] : [], Plasmoid.configuration.copilotEnabled ? ["copilot"] : [])
 
     readonly property Words words: Words {
         engine: root.engine
     }
-    readonly property var tabs: root.words.tabs.filter(t => t.id !== "profile" || root.panes.length > 0)
+    readonly property var tabs: root.words.tabs.filter(t => (t.id !== "profile" || root.panes.length > 0) && (t.id !== "status" || Plasmoid.configuration.statusEnabled))
 
     function cycleTab(delta) {
         var ids = root.tabs.map(function (t) {
@@ -331,11 +331,6 @@ PlasmoidItem {
             return PlasmaCore.Types.DefaultBackground;
         }
     }
-
-    // Plasma's own "this widget needs setting up" affordance, already
-    // translated and already wired to the config dialog. Plasma 6 exposes only
-    // the flag to QML — the accompanying sentence is the popup banner's job.
-    Plasmoid.configurationRequired: !root.engine.configured
 
     toolTipMainText: i18n("Gitpulse")
     toolTipSubText: root.words.headline

@@ -30,7 +30,7 @@ ShellRoot {
     /** What Browse can show; "inbox" is always on. */
     readonly property var kinds: ["inbox"].concat(cfg.pullsEnabled ? ["pulls"] : [], cfg.issuesEnabled ? ["issues"] : [], cfg.actionsEnabled ? ["actions"] : [])
     /** What the Profile tab can show. */
-    readonly property var panes: [].concat(cfg.profileEnabled ? ["profile"] : [], cfg.copilotEnabled ? ["copilot"] : [], cfg.statusEnabled ? ["status"] : [])
+    readonly property var panes: [].concat(cfg.profileEnabled ? ["profile"] : [], cfg.copilotEnabled ? ["copilot"] : [])
 
     readonly property string configPath: {
         var xdg = Quickshell.env("XDG_CONFIG_HOME");
@@ -367,6 +367,7 @@ ShellRoot {
                 engine: core
                 kinds: root.kinds
                 panes: root.panes
+                statusEnabled: cfg.statusEnabled
                 cliState: gh.state
                 currentTab: root.currentTab
 

@@ -286,6 +286,7 @@ Item {
         RowActions {
             item: row.item
             engine: row.engine
+            tones: row.tones
             visible: row.expanded
             Layout.fillWidth: true
             onOpenRequested: row.activated(true)

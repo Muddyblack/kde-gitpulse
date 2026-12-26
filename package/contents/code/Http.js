@@ -235,7 +235,7 @@ function request(opts, cb) {
         }
 
         var parsed = null;
-        if (xhr.responseText && xhr.responseText.length) {
+        if (xhr.status !== 204 && xhr.status !== 205 && xhr.responseText && xhr.responseText.trim().length) {
             try {
                 parsed = JSON.parse(xhr.responseText);
             } catch (e) {

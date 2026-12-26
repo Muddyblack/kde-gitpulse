@@ -18,6 +18,7 @@ FocusScope {
     /** What Browse can show, and what the Profile tab can. */
     property var kinds: ["inbox"]
     property var panes: []
+    property bool statusEnabled: true
     /** See FirstRun.qml. */
     property string cliState: ""
 
@@ -40,7 +41,7 @@ FocusScope {
     }
     readonly property QuickshellIconAdapter icons: QuickshellIconAdapter {}
     readonly property bool signedIn: chrome.engine.primaryError !== Http.ERR.NO_TOKEN
-    readonly property var tabs: chrome.words.tabs.filter(t => t.id !== "profile" || chrome.panes.length > 0)
+    readonly property var tabs: chrome.words.tabs.filter(t => (t.id !== "profile" || chrome.panes.length > 0) && (t.id !== "status" || chrome.statusEnabled))
     /** The view on show, for the smoke test to drive. */
     readonly property var view: view.item
 
@@ -78,7 +79,7 @@ FocusScope {
             Layout.fillWidth: true
             Layout.fillHeight: true
             focus: true
-            sourceComponent: !chrome.signedIn ? firstRun : chrome.currentTab === "browse" ? browse : chrome.currentTab === "profile" ? profile : forYou
+            sourceComponent: !chrome.signedIn ? firstRun : chrome.currentTab === "browse" ? browse : chrome.currentTab === "profile" ? profile : chrome.currentTab === "status" ? statusPane : forYou
             onLoaded: item.forceActiveFocus()
         }
     }

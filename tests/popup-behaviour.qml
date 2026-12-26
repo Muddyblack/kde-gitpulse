@@ -297,7 +297,7 @@ Item {
         })).length, 2);
 
         describe("Settings carried over");
-        eq("old tab ids still lead somewhere", ["inbox", "pulls", "status", "", undefined].map(t => Triage.place(t).tab), ["you", "browse", "profile", "you", "you"]);
+        eq("old tab ids still lead somewhere", ["inbox", "pulls", "status", "", undefined].map(t => Triage.place(t).tab), ["you", "browse", "status", "you", "you"]);
         eq("the shipped intervals are called normal", Pace.of(60, 180, 300), "normal");
         eq("anything else is custom", Pace.of(45, 180, 300), "custom");
     }

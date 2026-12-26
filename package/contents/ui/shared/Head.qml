@@ -18,8 +18,17 @@ ColumnLayout {
     property string currentTab: ""
     /** For a window without a frame of its own to close it with. */
     property bool closable: false
+    /** Optional overrides for frontends that show an avatar + account summary. */
+    property string titleOverride: ""
+    property string subtitleOverride: ""
+    property Component leading: null
+    property bool showSearch: false
+    property bool showGroup: false
+    property bool grouped: false
 
     signal tabPicked(string id)
+    signal searchRequested
+    signal groupToggled
     signal configure
     signal closeRequested
 
@@ -38,7 +47,14 @@ ColumnLayout {
         Layout.rightMargin: Math.round(head.theme.fontSize / 2)
         Layout.topMargin: Math.round(head.theme.fontSize * 0.75)
         Layout.bottomMargin: Math.round(head.theme.fontSize / 2)
-        spacing: 0
+        spacing: head.leading !== null ? Math.round(head.theme.fontSize * 0.65) : 0
+
+        Loader {
+            visible: !head.fresh && head.leading !== null
+            active: visible
+            sourceComponent: head.leading
+            Layout.alignment: Qt.AlignVCenter
+        }
 
         ColumnLayout {
             Layout.fillWidth: true
@@ -46,10 +62,10 @@ ColumnLayout {
 
             Text {
                 Layout.fillWidth: true
-                text: head.words.headline
+                text: head.titleOverride !== "" && !head.fresh ? head.titleOverride : head.words.headline
                 color: head.theme.text
-                font.pixelSize: head.theme.titleSize
-                font.weight: Font.Bold
+                font.pixelSize: head.titleOverride !== "" && !head.fresh ? Math.round(head.theme.fontSize * 1.15) : head.theme.titleSize
+                font.weight: head.titleOverride !== "" && !head.fresh ? Font.DemiBold : Font.Bold
                 elide: Text.ElideRight
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
@@ -63,7 +79,7 @@ ColumnLayout {
 
                 Layout.fillWidth: true
                 visible: !head.fresh
-                text: freshness.tick < 0 ? "" : head.words.freshness()
+                text: freshness.tick < 0 ? "" : (head.subtitleOverride !== "" ? head.subtitleOverride : head.words.freshness())
                 color: head.theme.textDim
                 font.pixelSize: head.theme.captionSize
                 elide: Text.ElideRight
@@ -71,10 +87,31 @@ ColumnLayout {
                 Timer {
                     interval: 20000
                     repeat: true
-                    running: freshness.visible
+                    running: freshness.visible && head.subtitleOverride === ""
                     onTriggered: freshness.tick++
                 }
             }
+        }
+
+        GlyphButton {
+            visible: !head.fresh && head.showSearch
+            theme: head.theme
+            icons: head.icons
+            role: "search"
+            text: "Search"
+            shortcut: "/"
+            onClicked: head.searchRequested()
+        }
+
+        GlyphButton {
+            visible: !head.fresh && head.showGroup
+            theme: head.theme
+            icons: head.icons
+            role: "group"
+            text: "Group by repository"
+            shortcut: "G"
+            checked: head.grouped
+            onClicked: head.groupToggled()
         }
 
         GlyphButton {
@@ -147,7 +184,17 @@ ColumnLayout {
 
                 Row {
                     anchors.centerIn: parent
-                    spacing: Math.round(head.theme.fontSize / 2)
+                    spacing: Math.round(head.theme.fontSize * 0.4)
+
+                    Glyph {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: !!tab.modelData.icon
+                        implicitWidth: Math.round(head.theme.fontSize * 1.1)
+                        implicitHeight: Math.round(head.theme.fontSize * 1.1)
+                        icons: head.icons
+                        role: tab.modelData.icon || ""
+                        color: tab.active ? head.theme.text : head.theme.textDim
+                    }
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter

@@ -15,7 +15,11 @@ QtObject {
                 fix: "crossCircle",
                 yours: "merge",
                 bots: "pull",
-                assigned: "issue"
+                assigned: "issue",
+                you: "bell",
+                browse: "search",
+                profile: "person",
+                status: "pulse"
             })[role] || role;
     }
 
