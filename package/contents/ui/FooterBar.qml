@@ -1,8 +1,5 @@
-// Popup footer: how fresh the data is, how much budget is left, and the one
-// bulk action.
-//
-// Freshness is permanent furniture rather than a transient toast, because
-// "is this current?" is a question every glance at the list implicitly asks.
+// Popup footer: how fresh the data is, how much API budget is left, and the
+// one bulk action.
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -16,9 +13,17 @@ PlasmaExtras.PlasmoidHeading {
     id: footer
 
     required property var engine
+    property bool glass: false
+
     signal markAllRead
 
     position: PlasmaExtras.PlasmoidHeading.Position.Footer
+
+    Binding {
+        target: footer.background
+        property: "opacity"
+        value: footer.glass ? 0 : 1
+    }
 
     /** Re-evaluates the relative timestamp without polling anything. */
     property int tick: 0
@@ -66,7 +71,7 @@ PlasmaExtras.PlasmoidHeading {
 
         Rectangle {
             Layout.alignment: Qt.AlignVCenter
-            implicitWidth: Kirigami.Units.smallSpacing * 1.5
+            implicitWidth: Math.max(6, Math.round(Kirigami.Units.smallSpacing * 1.6))
             implicitHeight: implicitWidth
             radius: width / 2
             color: footer.tones.of(footer.freshTone)
@@ -80,8 +85,7 @@ PlasmaExtras.PlasmoidHeading {
             Layout.fillWidth: true
         }
 
-        // Rate meter — the one number that explains why polling is or is not
-        // keeping up. Hidden until GitHub has actually told us a limit.
+        // Rate meter — hidden until the forge has actually reported a limit.
         RowLayout {
             visible: footer.engine.rateLimit > 0
             spacing: Kirigami.Units.smallSpacing
@@ -99,7 +103,7 @@ PlasmaExtras.PlasmoidHeading {
                 implicitWidth: Kirigami.Units.gridUnit * 2
                 implicitHeight: Math.max(3, Math.round(Kirigami.Units.smallSpacing * 0.9))
                 radius: height / 2
-                color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.15)
+                color: footer.tones.track
 
                 Rectangle {
                     readonly property real frac: footer.engine.rateLimit > 0 ? Math.max(0, footer.engine.rateRemaining) / footer.engine.rateLimit : 0
@@ -125,15 +129,53 @@ PlasmaExtras.PlasmoidHeading {
             }
         }
 
-        PlasmaComponents.ToolButton {
-            icon.name: "mail-mark-read"
-            text: i18n("Mark all read")
-            display: PlasmaComponents.AbstractButton.TextBesideIcon
-            enabled: footer.engine.badge.unread > 0
-            onClicked: footer.markAllRead()
+        Rectangle {
+            id: markAllBtn
+
+            readonly property bool active: footer.engine.badge.unread > 0
+
+            implicitWidth: markAllRow.implicitWidth + Kirigami.Units.smallSpacing * 3
+            implicitHeight: Math.round(footer.tones.fontSize * 1.9)
+            radius: footer.tones.radiusSmall
+            color: markAllArea.containsMouse && markAllBtn.active ? footer.tones.wash("accent", 0.18) : "transparent"
+            opacity: markAllBtn.active ? 1 : 0.45
+
+            Row {
+                id: markAllRow
+
+                anchors.centerIn: parent
+                spacing: Math.round(Kirigami.Units.smallSpacing * 1.3)
+
+                Kirigami.Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: "mail-mark-read"
+                    isMask: true
+                    color: footer.tones.text
+                    implicitWidth: Kirigami.Units.iconSizes.small
+                    implicitHeight: Kirigami.Units.iconSizes.small
+                }
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: i18n("Mark all read")
+                    color: footer.tones.text
+                    font.pixelSize: footer.tones.captionSize
+                    font.weight: Font.Medium
+                }
+            }
+
+            MouseArea {
+                id: markAllArea
+
+                anchors.fill: parent
+                hoverEnabled: true
+                enabled: markAllBtn.active
+                cursorShape: Qt.PointingHandCursor
+                onClicked: footer.markAllRead()
+            }
 
             PlasmaComponents.ToolTip.text: i18n("Mark all notifications as read  ( Shift+M )")
-            PlasmaComponents.ToolTip.visible: hovered
+            PlasmaComponents.ToolTip.visible: markAllArea.containsMouse
             PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
     }

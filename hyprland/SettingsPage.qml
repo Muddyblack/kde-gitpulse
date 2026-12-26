@@ -9,6 +9,9 @@ import QtQuick.Layouts
 
 import "../package/contents/code/Forge.js" as Forge
 import "../package/contents/code/Http.js" as Http
+import "../package/contents/code/Pace.js" as Pace
+import "../package/contents/code/Triage.js" as Triage
+import "../package/contents/ui/shared" as Shared
 
 QC.ScrollView {
     id: page
@@ -95,6 +98,18 @@ QC.ScrollView {
         page.save();
     }
 
+    /** What the token must additionally allow before the buttons work. */
+    function actionNote(provider) {
+        switch (provider) {
+        case "github":
+            return qsTr("Classic tokens have no read-only version of repo, so this one can also change your repositories; Gitpulse only uses that to re-run a workflow when you press the button.");
+        case "gitlab":
+            return qsTr("Marking a to-do as done and re-running a pipeline need api instead of read_api.");
+        default:
+            return qsTr("Marking a notification as read needs write:notification instead.");
+        }
+    }
+
     /** Ask the forge who this token belongs to, and say so plainly. */
     function verify(index) {
         var r = accounts.get(index);
@@ -145,7 +160,7 @@ QC.ScrollView {
             echoMode: field.secret ? TextInput.Password : TextInput.Normal
             placeholderText: field.placeholder
             color: page.theme.text
-            placeholderTextColor: page.theme.textFaint
+            placeholderTextColor: page.theme.textDim
             font.pixelSize: 12
             background: null
             onTextEdited: field.edited(text)
@@ -153,7 +168,7 @@ QC.ScrollView {
     }
 
     component Caption: Text {
-        color: page.theme.textFaint
+        color: page.theme.textDim
         font.pixelSize: 11
         wrapMode: Text.Wrap
     }
@@ -233,9 +248,9 @@ QC.ScrollView {
             }
         }
 
-        SegmentBar {
+        Shared.Segments {
+            Layout.fillWidth: true
             theme: page.theme
-            accent: page.theme.accent
             currentId: page.section
             tabs: [
                 {
@@ -369,7 +384,7 @@ QC.ScrollView {
                             Layout.fillWidth: true
                             visible: card.useCli
                             text: page.ghState === "ok" ? qsTr("Borrowed the token gh already stores. Nothing new was created.") : page.ghState === "missing" ? qsTr("gh is not on PATH — install the GitHub CLI, or paste a token instead.") : page.ghState === "unauthenticated" ? qsTr("gh is installed but returned no token — run “gh auth login”.") : qsTr("Asking gh for its token…")
-                            color: page.ghState === "ok" ? page.theme.positive : (page.ghState === "missing" || page.ghState === "unauthenticated") ? page.theme.negative : page.theme.textFaint
+                            color: page.ghState === "ok" ? page.theme.positive : (page.ghState === "missing" || page.ghState === "unauthenticated") ? page.theme.negative : page.theme.textDim
                         }
 
                         RowLayout {
@@ -406,7 +421,7 @@ QC.ScrollView {
                         Caption {
                             Layout.fillWidth: true
                             visible: !card.useCli
-                            text: qsTr("Read-only scopes: %1").arg(card.descriptor.scopes)
+                            text: qsTr("Scopes to read your activity: %1. %2").arg(card.descriptor.scopes).arg(page.actionNote(card.provider))
                         }
 
                         Field {
@@ -614,14 +629,101 @@ QC.ScrollView {
                 color: page.theme.line
             }
 
+            // ══ for you ══════════════════════════════════════════════════════
+            Caption {
+                text: qsTr("What needs you")
+            }
+
+            Repeater {
+                model: [
+                    {
+                        id: "review",
+                        label: qsTr("Someone asks for your review")
+                    },
+                    {
+                        id: "reply",
+                        label: qsTr("Someone mentions you or your team")
+                    },
+                    {
+                        id: "fix",
+                        label: qsTr("A pipeline of yours fails, or a security alert")
+                    },
+                    {
+                        id: "yours",
+                        label: qsTr("Your pull request is approved or needs changes")
+                    },
+                    {
+                        id: "assigned",
+                        label: qsTr("An issue is assigned to you")
+                    },
+                    {
+                        id: "bots",
+                        label: qsTr("A bot asks for your review")
+                    }
+                ]
+
+                delegate: Toggle {
+                    id: rule
+
+                    required property var modelData
+
+                    Layout.fillWidth: true
+                    text: rule.modelData.label
+                    checked: Triage.parseAttention(page.settings.attention)[rule.modelData.id] !== "off"
+                    onToggled: v => page.settings.attention = Triage.setAttention(page.settings.attention, rule.modelData.id, v ? "notify" : "off")
+                }
+            }
+
+            Caption {
+                Layout.topMargin: page.theme.spacingSmall
+                text: qsTr("Check for news")
+            }
+
+            Shared.Segments {
+                Layout.fillWidth: true
+                theme: page.theme
+                currentId: Pace.of(page.settings.inboxIntervalSec, page.settings.searchIntervalSec, page.settings.actionsIntervalSec)
+                tabs: [
+                    {
+                        id: "relaxed",
+                        label: qsTr("Relaxed")
+                    },
+                    {
+                        id: "normal",
+                        label: qsTr("Normal")
+                    },
+                    {
+                        id: "fast",
+                        label: qsTr("Fast")
+                    }
+                ]
+                onSelected: id => {
+                    var pick = Pace.get(id);
+                    page.settings.inboxIntervalSec = pick.inbox;
+                    page.settings.searchIntervalSec = pick.search;
+                    page.settings.actionsIntervalSec = pick.actions;
+                }
+            }
+
+            Caption {
+                Layout.fillWidth: true
+                text: qsTr("Notifications every %1 seconds.").arg(page.settings.inboxIntervalSec)
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: page.theme.line
+            }
+
             // ══ sources ═════════════════════════════════════════════════════════
             Caption {
-                text: qsTr("Sources")
+                text: qsTr("Look at")
             }
 
             Toggle {
                 Layout.fillWidth: true
-                text: qsTr("Actions — workflow runs")
+                text: qsTr("Pipelines — workflow runs")
                 checked: page.settings.actionsEnabled
                 onToggled: v => page.settings.actionsEnabled = v
             }
@@ -689,7 +791,7 @@ QC.ScrollView {
                 Repeater {
                     model: String(page.settings.mutedRepos).split(",").map(s => s.trim()).filter(s => s.length)
 
-                    delegate: Chip {
+                    delegate: Shared.Chip {
                         id: muted
 
                         required property string modelData

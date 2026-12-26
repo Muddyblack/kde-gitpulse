@@ -1,4 +1,4 @@
-// Which tabs exist, and how often each source is polled.
+// What is fetched, and how often.
 //
 // The intervals are separate on purpose: the notifications endpoint is cheap
 // and wants to be current, the search API is expensive, and a profile changes
@@ -8,6 +8,8 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kcmutils as KCM
 import org.kde.kirigami as Kirigami
+
+import "../code/Pace.js" as Pace
 
 KCM.SimpleKCM {
     id: page
@@ -51,8 +53,8 @@ KCM.SimpleKCM {
         QQC2.CheckBox {
             id: actionsBox
 
-            Kirigami.FormData.label: i18n("Tabs:")
-            text: i18n("Actions — workflow runs")
+            Kirigami.FormData.label: i18n("Look at:")
+            text: i18n("Pipelines — workflow runs")
         }
 
         QQC2.CheckBox {
@@ -92,24 +94,69 @@ KCM.SimpleKCM {
         QQC2.CheckBox {
             id: participatingBox
 
-            Kirigami.FormData.label: i18n("Inbox:")
+            Kirigami.FormData.label: i18n("Notifications:")
             text: i18n("Only threads I participate in")
         }
 
         QQC2.CheckBox {
             id: includeReadBox
 
-            text: i18n("Also show already-read notifications")
+            text: i18n("Also show already-read ones in Browse")
         }
 
         Item {
             Kirigami.FormData.isSection: true
         }
 
+        QQC2.ComboBox {
+            id: speedCombo
+
+            implicitContentWidthPolicy: QQC2.ComboBox.WidestText
+
+            readonly property string speed: Pace.of(inboxSpin.value, searchSpin.value, actionsSpin.value)
+            /** Asked for the numbers, whatever they currently are. */
+            property bool custom: false
+
+            Kirigami.FormData.label: i18n("Check for news:")
+            textRole: "label"
+            valueRole: "id"
+            model: [
+                {
+                    id: "relaxed",
+                    label: i18n("Relaxed: every 3 minutes")
+                },
+                {
+                    id: "normal",
+                    label: i18n("Normal: every minute")
+                },
+                {
+                    id: "fast",
+                    label: i18n("Fast: every 30 seconds")
+                },
+                {
+                    id: "custom",
+                    label: i18n("Custom")
+                }
+            ]
+            currentIndex: speedCombo.custom ? 3 : ["relaxed", "normal", "fast", "custom"].indexOf(speedCombo.speed)
+            onActivated: index => {
+                var pick = Pace.get(["relaxed", "normal", "fast", "custom"][index]);
+                speedCombo.custom = pick === null;
+                if (pick) {
+                    inboxSpin.value = pick.inbox;
+                    searchSpin.value = pick.search;
+                    actionsSpin.value = pick.actions;
+                }
+                // Choosing an entry replaced the binding above.
+                speedCombo.currentIndex = Qt.binding(() => speedCombo.custom ? 3 : ["relaxed", "normal", "fast", "custom"].indexOf(speedCombo.speed));
+            }
+        }
+
         QQC2.SpinBox {
             id: inboxSpin
 
-            Kirigami.FormData.label: i18n("Inbox every:")
+            visible: speedCombo.currentIndex === 3
+            Kirigami.FormData.label: i18n("Notifications every:")
             from: 30
             to: 3600
             stepSize: 30
@@ -120,6 +167,7 @@ KCM.SimpleKCM {
         QQC2.SpinBox {
             id: searchSpin
 
+            visible: speedCombo.currentIndex === 3
             Kirigami.FormData.label: i18n("Pulls and issues every:")
             from: 60
             to: 3600
@@ -132,7 +180,8 @@ KCM.SimpleKCM {
         QQC2.SpinBox {
             id: actionsSpin
 
-            Kirigami.FormData.label: i18n("Actions every:")
+            visible: speedCombo.currentIndex === 3
+            Kirigami.FormData.label: i18n("Pipelines every:")
             from: 60
             to: 3600
             stepSize: 60
@@ -144,6 +193,7 @@ KCM.SimpleKCM {
         QQC2.SpinBox {
             id: profileSpin
 
+            visible: speedCombo.currentIndex === 3
             Kirigami.FormData.label: i18n("Profile every:")
             from: 300
             to: 86400
@@ -156,6 +206,7 @@ KCM.SimpleKCM {
         QQC2.SpinBox {
             id: statusSpin
 
+            visible: speedCombo.currentIndex === 3
             Kirigami.FormData.label: i18n("Service status every:")
             from: 60
             to: 3600

@@ -21,6 +21,8 @@ QtObject {
 
     readonly property color background: Qt.rgba(theme.ink.r, theme.ink.g, theme.ink.b, theme.opacity)
     readonly property color surface: Qt.rgba(theme.inkRaised.r, theme.inkRaised.g, theme.inkRaised.b, Math.min(1, theme.opacity + 0.03))
+    /** A bar floating over a list: opaque, or the row under it reads through. */
+    readonly property color raised: "#262a34"
     readonly property color surfaceAlt: Qt.rgba(1, 1, 1, 0.05)
 
     readonly property color text: "#e8eaf0"
@@ -29,6 +31,8 @@ QtObject {
     readonly property color line: Qt.rgba(1, 1, 1, 0.08)
     /** The unfilled part of a bar, ring or heatmap cell. */
     readonly property color track: Qt.rgba(1, 1, 1, 0.07)
+    /** The edge of a button or a field. */
+    readonly property color outline: Qt.rgba(1, 1, 1, 0.22)
     readonly property color lineStrong: Qt.rgba(1, 1, 1, 0.16)
 
     // Text that sits on top of a filled accent block.
@@ -45,6 +49,9 @@ QtObject {
     readonly property int spacingSmall: 4
     readonly property int shortDuration: 150
     readonly property int longDuration: 250
+    readonly property int fontSize: 13
+    readonly property int captionSize: 11
+    readonly property int titleSize: 17
     readonly property int smallFontSize: 10
 
     /** Relative luminance, for picking readable text on an arbitrary accent. */

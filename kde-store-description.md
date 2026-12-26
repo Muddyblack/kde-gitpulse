@@ -14,16 +14,13 @@ click away.
 public instances, GitHub Enterprise Server, a self-hosted GitLab, or any
 Forgejo or Gitea server. Add as many accounts as you like; one badge counts
 them all, and each row shows which forge it came from.
-[*] [b]Actionable Inbox:[/b] See unread notifications, mentions, team mentions,
-assignments, review requests and security alerts. Open or mark them read
-directly from the popup.
-[*] [b]A Meaningful Tray Badge:[/b] The count represents work blocking on you,
-rather than every unread GitHub notification. Related inbox and pull-request
-entries are counted only once.
-[*] [b]Actions at a Glance:[/b] Inspect recent workflow runs for repositories
-you pushed to, with failed runs surfaced first.
-[*] [b]Pull Requests and Issues:[/b] Review requests, your own pull requests,
-and issues you are involved in stay grouped and easy to scan.
+[*] [b]For You:[/b] One short list of what is waiting for you, sorted by what it
+wants: review, reply, fix or finish. Say done, put it off until tomorrow, or
+undo. Requests from bots wait quietly in one line of their own.
+[*] [b]A Meaningful Tray Badge:[/b] The count is the length of that list, rather
+than every unread notification. You choose what belongs in it.
+[*] [b]Browse:[/b] Every notification, pull request, issue and pipeline in one
+searchable place, grouped by repository.
 [*] [b]Profile View:[/b] Account statistics, a contribution graph, a 24-hour
 commit dial showing when in the day you actually work, streak figures and your
 language mix — all in your Plasma accent colour.
@@ -35,7 +32,7 @@ Copilot service health are available without opening a browser.
 [*] [b]Plasma-native:[/b] Uses the System Tray, desktop notifications, theme
 colours and your GitHub avatar when signed in. Middle-click the tray icon to
 refresh; use the scroll wheel to switch tabs.
-[*] [b]Keyboard Friendly:[/b] Filter, switch tabs, open or dismiss items,
+[*] [b]Keyboard Friendly:[/b] Search, switch tabs, open, finish or postpone items,
 refresh, and assign a global shortcut from the widget settings.
 [/list]
 

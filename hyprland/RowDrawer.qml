@@ -121,9 +121,9 @@ Rectangle {
                 visible: drawer.isNotification
                 theme: drawer.theme
                 iconName: "mailRead"
-                text: qsTr("Mark read")
+                text: qsTr("Done")
                 onClicked: {
-                    drawer.engine.markRead(drawer.item);
+                    drawer.engine.dismiss(drawer.item);
                     drawer.done();
                 }
             }
@@ -146,6 +146,16 @@ Rectangle {
                 text: qsTr("Repository")
                 onClicked: {
                     drawer.openUrl(Forge.itemRepoUrl(drawer.item));
+                    drawer.done();
+                }
+            }
+
+            ActionButton {
+                theme: drawer.theme
+                iconName: "pin"
+                text: drawer.engine.pinned(drawer.item.repo) ? qsTr("Unpin repo") : qsTr("Pin repo")
+                onClicked: {
+                    drawer.engine.togglePin(drawer.item.repo);
                     drawer.done();
                 }
             }

@@ -76,6 +76,103 @@ QtObject {
             return new Date(now - ms).toISOString();
         }
 
+        // ── superseded pipelines ────────────────────────────────────────────
+        describe("a fixed pipeline stops needing you");
+        var runOf = function (id, conclusion, extra) {
+            var raw = {
+                id: id,
+                workflow_id: 7,
+                name: "ci",
+                event: "push",
+                head_sha: "sha" + id,
+                status: conclusion === "" ? "in_progress" : "completed",
+                conclusion: conclusion,
+                head_branch: "main",
+                updated_at: ago((100 - id) * MIN),
+                repository: {
+                    full_name: "me/app"
+                }
+            };
+            for (var k in extra || {})
+                raw[k] = extra[k];
+            return GH.run(ACC, raw);
+        };
+        var failing = function (runs) {
+            return Contract.badge({
+                inbox: [],
+                pulls: [],
+                issues: [],
+                actions: Contract.supersede(runs)
+            }).needsYou;
+        };
+        eq("two failures then a pass count for nothing", failing([runOf(3, "success"), runOf(2, "failure"), runOf(1, "failure")]), 0);
+        eq("two failures in a row are one problem", failing([runOf(2, "failure"), runOf(1, "failure")]), 1);
+        eq("order in the answer does not matter", failing([runOf(1, "failure"), runOf(3, "success"), runOf(2, "failure")]), 0);
+        eq("a failure after a pass counts", failing([runOf(2, "failure"), runOf(1, "success")]), 1);
+        eq("a newer run still going does not clear it", failing([runOf(2, ""), runOf(1, "failure")]), 1);
+        eq("nor does a cancelled one", failing([runOf(2, "cancelled"), runOf(1, "failure")]), 1);
+        eq("nor a skipped one", failing([runOf(2, "skipped"), runOf(1, "failure")]), 1);
+        eq("another branch passing changes nothing", failing([runOf(2, "success", {
+                head_branch: "dev"
+            }), runOf(1, "failure")]), 1);
+        eq("another workflow passing changes nothing", failing([runOf(2, "success", {
+                workflow_id: 8
+            }), runOf(1, "failure")]), 1);
+        eq("the pull request check passing does not excuse the push check", failing([runOf(2, "success", {
+                event: "pull_request",
+                head_sha: "same"
+            }), runOf(1, "failure", {
+                head_sha: "same"
+            })]), 1);
+        eq("the breakdown agrees with the badge", Contract.badge({
+            actions: Contract.supersede([runOf(3, "success"), runOf(2, "failure")])
+        }).failing, 0);
+        var buried = [runOf(1, "failure")];
+        for (var b = 2; b < 8; b++)
+            buried.push(runOf(b, "success", {
+                workflow_id: 100 + b
+            }));
+        var trimmed = Contract.trimRuns(buried, 3);
+        eq("only the newest few runs are listed", trimmed.length, 4);
+        ok("but a standing failure is never pushed out", trimmed.some(function (r) {
+            return r.runId === 1;
+        }));
+        eq("GitLab: a passing pipeline clears the branch", failing([GL.pipeline(GLA, {
+                id: 2,
+                status: "success",
+                ref: "main",
+                source: "web",
+                sha: "b"
+            }, {
+                name: "me/app"
+            }), GL.pipeline(GLA, {
+                id: 1,
+                status: "failed",
+                ref: "main",
+                source: "push",
+                sha: "a"
+            }, {
+                name: "me/app"
+            })]), 0);
+        eq("Forgejo: another job passing does not clear this one", failing([FJ.task(CBA, {
+                id: 2,
+                name: "lint",
+                workflow_id: "ci.yml",
+                status: "success",
+                head_branch: "main"
+            }, "me/app"), FJ.task(CBA, {
+                id: 1,
+                name: "build",
+                workflow_id: "ci.yml",
+                status: "failure",
+                head_branch: "main"
+            }, "me/app")]), 1);
+
+        describe("server addresses");
+        eq("a bare host gets https", Http.trimHost("git.example.com/"), "https://git.example.com");
+        eq("an explicit scheme is kept", Http.trimHost("http://localhost:3000"), "http://localhost:3000");
+        eq("nothing stays nothing", Http.trimHost("  "), "");
+
         // ── runtime ─────────────────────────────────────────────────────────
         describe("runtime capabilities");
         var caps = Http.capabilities();
@@ -330,6 +427,94 @@ QtObject {
         ]);
         eq("a node without counts stays null", noCounts.additions, null);
 
+        describe("GitHub: where your pull request stands");
+        var stand = function (over, commit) {
+            var node = {
+                isDraft: false,
+                mergeable: "MERGEABLE",
+                reviewDecision: "APPROVED",
+                autoMergeRequest: null,
+                latestOpinionatedReviews: {
+                    nodes: [
+                        {
+                            state: "APPROVED",
+                            submittedAt: "2026-01-02T00:00:00Z",
+                            author: {
+                                login: "anna"
+                            }
+                        }
+                    ]
+                },
+                commits: {
+                    nodes: [
+                        {
+                            commit: Object.assign({
+                                committedDate: "2026-01-01T00:00:00Z",
+                                statusCheckRollup: {
+                                    state: "SUCCESS"
+                                }
+                            }, commit)
+                        }
+                    ]
+                }
+            };
+            return GH.standing(Object.assign(node, over));
+        };
+        var against = {
+            reviewDecision: "CHANGES_REQUESTED",
+            latestOpinionatedReviews: {
+                nodes: [
+                    {
+                        state: "CHANGES_REQUESTED",
+                        submittedAt: "2026-01-02T00:00:00Z",
+                        author: {
+                            login: "anna"
+                        }
+                    }
+                ]
+            }
+        };
+        eq("approved and green is ready", stand({}).verdict + stand({}).checksPassed, "readytrue");
+        eq("approved without any checks is ready", stand({}, {
+            statusCheckRollup: null
+        }).verdict, "ready");
+        eq("not while checks run", stand({}, {
+            statusCheckRollup: {
+                state: "PENDING"
+            }
+        }).verdict, "");
+        eq("not as a draft", stand({
+            isDraft: true
+        }).verdict, "");
+        eq("not when it merges by itself", stand({
+            autoMergeRequest: {
+                enabledAt: "2026-01-02T00:00:00Z"
+            }
+        }).verdict, "");
+        eq("not while another review is required", stand({
+            reviewDecision: "REVIEW_REQUIRED"
+        }).verdict, "");
+        eq("an approval counts where none is required", stand({
+            reviewDecision: null
+        }).verdict, "ready");
+        eq("conflicts are yours to solve", stand({
+            mergeable: "CONFLICTING"
+        }).verdict, "conflict");
+        eq("changes requested, and by whom", stand(against).verdict + " " + stand(against).reviewer, "changes anna");
+        eq("until you pushed an answer", stand(against, {
+            committedDate: "2026-01-03T00:00:00Z"
+        }).verdict, "");
+        eq("a node with nothing in it asks for nothing", GH.standing({}).verdict, "");
+
+        describe("Bots");
+        eq("by suffix", Contract.isBot("renovate[bot]"), true);
+        eq("by type", Contract.isBot("deploy", "Bot"), true);
+        eq("by name", Contract.isBot("Dependabot"), true);
+        eq("by GitLab's access tokens", Contract.isBot("project_12_bot_ab"), true);
+        eq("a person with a botty name is a person", Contract.isBot("abbott") || Contract.isBot("botanist"), false);
+        eq("titles bots write", ["Bump lodash from 4.17.20 to 4.17.21", "build(deps): bump the npm group with 3 updates", "chore(deps): update dependency vite to v6", "Update module golang.org/x/net to v0.40"].every(Contract.botTitle), true);
+        eq("titles people write", ["Bump the tray icon size", "Update dependency docs", "Fix update module loading"].some(Contract.botTitle), false);
+
         var many = [];
         for (var d = 0; d < 130; d++)
             many.push(withNode("PR_n" + d));
@@ -530,6 +715,9 @@ QtObject {
         eq("search is case-insensitive", Contract.search(pool, "WAYBAR").length, 1);
         eq("empty query returns everything", Contract.search(pool, "").length, 2);
         eq("grouping yields one bucket per repo", Contract.groupByRepo(pool).length, 2);
+        var last = Contract.byRepo(pool).slice(-1)[0].repo;
+        eq("a pinned repository comes first", Contract.byRepo(pool, r => r === last)[0].repo, last);
+        eq("and nothing is lost", Contract.byRepo(pool, r => r === last).length, pool.length);
 
         // ── profile ─────────────────────────────────────────────────────────
         describe("Contract.profile");

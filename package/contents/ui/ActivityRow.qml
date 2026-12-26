@@ -80,7 +80,7 @@ Item {
             // Middle-click dismisses without opening: getting rid of noise is
             // as common as reading it.
             if (mouseEvent.button === Qt.MiddleButton) {
-                row.engine.markRead(row.item);
+                row.engine.dismiss(row.item);
             } else {
                 row.activated((mouseEvent.modifiers & Qt.ControlModifier) !== 0);
             }
@@ -97,6 +97,7 @@ Item {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.smallSpacing
             Layout.leftMargin: Kirigami.Units.smallSpacing * 2
+            Layout.rightMargin: Kirigami.Units.smallSpacing * 2.5
             spacing: Kirigami.Units.smallSpacing * 1.5
 
             // ── who + what ──────────────────────────────────────────────────
@@ -231,66 +232,52 @@ Item {
                 }
             }
 
-            ColumnLayout {
-                Layout.alignment: Qt.AlignTop
-                spacing: 0
+            // ── when, or the verbs in its place ─────────────────────────────
+            Item {
+                id: end
+
+                readonly property bool active: mouse.containsMouse || row.selected || row.expanded
+
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: Math.max(verbs.implicitWidth, age.implicitWidth)
+                implicitHeight: verbs.implicitHeight
 
                 PlasmaComponents.Label {
-                    Layout.alignment: Qt.AlignRight
+                    id: age
+
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !end.active
                     text: Fmt.relative(row.item.updatedAt)
-                    font.family: "monospace"
-                    font.pixelSize: Math.round(Kirigami.Theme.smallFont.pixelSize * 0.9)
+                    font: Kirigami.Theme.smallFont
                     color: Kirigami.Theme.disabledTextColor
                 }
 
-                RowLayout {
-                    Layout.alignment: Qt.AlignRight
-                    spacing: 0
+                Row {
+                    id: verbs
 
-                    PlasmaComponents.ToolButton {
-                        visible: row.item.kind === Contract.KIND.NOTIFICATION || row.unread
-                        icon.name: "mail-mark-read"
-                        display: PlasmaComponents.AbstractButton.IconOnly
-                        text: i18n("Dismiss")
-                        flat: true
-                        opacity: mouse.containsMouse || row.selected ? 1 : 0
-                        onClicked: row.engine.markRead(row.item)
+                    anchors.right: parent.right
+                    opacity: end.active ? 1 : 0
+                    enabled: end.active
 
-                        PlasmaComponents.ToolTip.text: i18n("Dismiss (Mark read)")
-                        PlasmaComponents.ToolTip.visible: hovered
-                        PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
-
-                        Behavior on opacity {
-                            NumberAnimation {
-                                duration: Kirigami.Units.shortDuration
-                            }
-                        }
+                    Shared.GlyphButton {
+                        visible: row.item.kind === Contract.KIND.NOTIFICATION || row.item.counts === true
+                        theme: row.tones
+                        icons: row.iconAdapter
+                        role: "done"
+                        text: i18n("Done")
+                        shortcut: "D"
+                        onClicked: row.engine.dismiss(row.item)
                     }
 
-                    PlasmaComponents.ToolButton {
-                        Layout.alignment: Qt.AlignRight
-                        icon.name: "expand"
-                        display: PlasmaComponents.AbstractButton.IconOnly
-                        text: i18n("More actions")
-                        flat: true
-                        opacity: mouse.containsMouse || row.selected || row.expanded ? 1 : 0
-                        rotation: row.expanded ? 180 : 0
+                    Shared.GlyphButton {
+                        theme: row.tones
+                        icons: row.iconAdapter
+                        role: "more"
+                        text: i18n("More")
+                        shortcut: i18n("Space")
+                        checked: row.expanded
                         onClicked: row.toggleExpanded()
-
-                        PlasmaComponents.ToolTip.text: i18n("More actions  ( Space )")
-                        PlasmaComponents.ToolTip.visible: hovered
-                        PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
-
-                        Behavior on opacity {
-                            NumberAnimation {
-                                duration: Kirigami.Units.shortDuration
-                            }
-                        }
-                        Behavior on rotation {
-                            NumberAnimation {
-                                duration: Kirigami.Units.longDuration
-                            }
-                        }
                     }
                 }
             }
@@ -299,6 +286,7 @@ Item {
         RowActions {
             item: row.item
             engine: row.engine
+            tones: row.tones
             visible: row.expanded
             Layout.fillWidth: true
             onOpenRequested: row.activated(true)

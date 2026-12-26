@@ -31,6 +31,8 @@ var CAPABILITIES = {
     languages: true,
     calendar: true,
     markRead: true,
+    // Opening a thread in the browser marks it read here.
+    readsOnOpen: true,
     markAllRead: true,
     unsubscribe: true,
     rerun: false,
@@ -300,6 +302,7 @@ function pull(acct, raw) {
         number: "#" + raw.number,
         detail: raw.comments ? raw.comments + " comments" : "",
         yours: author === acct.login,
+        bot: C.isBot(author),
         draft: draft,
         merged: merged,
         assigned: assigned,
@@ -411,7 +414,7 @@ function _runsFor(acct, names, cb) {
         return Http.empty(cb, []);
     var tasks = names.map(function (name) {
         return function (done) {
-            return Http.request(_req(acct, "/repos/" + name + "/actions/tasks?limit=3"), done);
+            return Http.request(_req(acct, "/repos/" + name + "/actions/tasks?limit=10"), done);
         };
     });
     return Http.all(tasks, function (results) {
@@ -449,6 +452,10 @@ function task(acct, raw, repo) {
     return C.item({
         id: acct.id + ":r:" + (raw.id || raw.run_number),
         runId: raw.id || 0,
+        // A task is one job, so the job name is part of which check this is.
+        workflow: (raw.workflow_id || "") + "/" + (raw.name || ""),
+        commit: raw.head_sha,
+        trigger: raw.event,
         kind: C.KIND.RUN,
         repo: repo,
         title: raw.name || raw.display_title || "workflow",
@@ -473,6 +480,39 @@ function task(acct, raw, repo) {
 }
 
 // ── mutations ───────────────────────────────────────────────────────────────
+
+/**
+ * Has this account written on the thread since `since`?
+ *
+ * Opening a thread marks it read, which is all the inbox can say. This is how
+ * "you still owe an answer" is told apart from "you answered".
+ */
+function replied(acct, it, since, cb) {
+    var number = String(it.number || "").replace("#", "");
+    if (!number)
+        return Http.empty(cb, false);
+    var base = "/repos/" + it.repo + "/issues/" + number + "/comments";
+    var paths = [base + Http.query({
+            since: since,
+            limit: 50
+        })];
+    return Http.all(paths.map(function (path) {
+        return function (done) {
+            return Http.request(_req(acct, path), done);
+        };
+    }), function (results) {
+        cb({
+            ok: results.some(function (r) {
+                return r.ok;
+            }),
+            data: results.some(function (r) {
+                return (r.data || []).some(function (c) {
+                    return c.user && c.user.login === acct.login && Date.parse(c.created_at) >= Date.parse(since);
+                });
+            })
+        });
+    });
+}
 
 function markRead(acct, it, cb) {
     return Http.request(_req(acct, "/notifications/threads/" + it.threadId + "?to-status=read", {

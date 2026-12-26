@@ -17,7 +17,7 @@ var GLYPH = {
     "view-task": "issue",
     "document-edit": "comment",
     "media-playback-start": "play",
-    "irc-voice": "comment",
+    "dialog-messages": "comment",
     "list-add-user": "person",
     "vcs-merge-request": "pull",
     "security-medium": "shield",
@@ -29,13 +29,15 @@ var GLYPH = {
     "state-sync": "refresh",
     "clock": "clock",
     "dialog-ok": "check",
-    "dialog-error": "cross",
+    "dialog-error": "crossCircle",
     "dialog-warning": "alert",
     "dialog-cancel": "cross",
 
     // ── pull request states (Format.pullIcon) ───────────────────────────────
     "vcs-branch": "pull",
     "vcs-removed": "cross",
+    "window-pin": "pin",
+    "window-unpin": "pin",
 
     // ── tabs ────────────────────────────────────────────────────────────────
     "user-identity": "person",
@@ -58,8 +60,9 @@ var GLYPH = {
     "edit-clear": "close",
     "edit-copy": "external",
     "edit-undo": "refresh",
-    "emblem-ok": "check",
     "expand": "chevron",
+    "window-close": "close",
+    "overflow-menu": "more",
     "internet-services": "external",
     "list-add": "dot",
     "list-remove": "cross",

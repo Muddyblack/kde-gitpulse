@@ -1,22 +1,25 @@
-// The scrolling list behind Inbox, Actions, Pulls and Issues.
+// The scrolling list behind Browse, whichever kind is being looked at.
 //
-// Four tabs, one component: they differ only in which query filled the
-// section, which is the whole point of normalising everything in Contract.js.
+// Which items those are is shared/BrowseBar.qml's business; every kind has the
+// same shape, which is the whole point of normalising it in Contract.js.
 import QtQuick
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.extras as PlasmaExtras
 
-import "../code/Contract.js" as Contract
 import "../code/Http.js" as Http
 
-Item {
+FocusScope {
     id: view
 
     required property var engine
     required property var host
+    /** PopupView.qml, whose theme and words the headings share. */
+    required property var frame
     required property string tab
-    required property string chip
+    /** Filtered, searched and sorted already. */
+    required property var items
+    property bool filtered: false
     required property string query
     required property bool grouped
 
@@ -30,32 +33,33 @@ Item {
      * the inbox gets a "new since you last looked" divider, which is the only
      * grouping that tells you something you did not already know.
      */
-    readonly property string sectionRole: view.grouped ? "repo" : (view.tab === "inbox" && view.query === "" ? "freshness" : "")
+    readonly property string sectionRole: view.grouped ? "repo" : (view.tab === "inbox" && view.query === "" && view.engine.lastLookedMs > 0 ? "freshness" : "")
 
-    /** Items after chips, search and sorting — exactly what is on screen. */
     readonly property var visibleItems: {
-        var raw = view.engine.sections[view.tab] || [];
-        var out = Contract.sortItems(Contract.search(Contract.applyChip(raw, view.chip), view.query), view.tab);
         if (view.sectionRole === "freshness") {
             // Annotating the item is cheaper than copying the list, and these
             // objects are rebuilt from scratch on every poll anyway.
-            var cutoff = Date.now() - 60 * 60 * 1000;
-            for (var i = 0; i < out.length; i++)
-                out[i].freshness = (out[i].unread && Date.parse(out[i].updatedAt) >= cutoff) ? "fresh" : "older";
+            view.items.forEach(it => it.freshness = Date.parse(it.updatedAt) > view.engine.lastLookedMs ? "fresh" : "older");
+            // Newest first, or the two halves would each appear twice.
+            return view.items.slice().sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
         }
-        return out;
+        return view.items;
     }
 
     function open(item, keepOpen) {
         if (!item)
             return;
         view.host.openUrl(item.url);
-        view.engine.markRead(item);
+        view.engine.opened(item);
         if (!keepOpen)
             view.host.expanded = false;
     }
 
-    Component.onCompleted: list.forceActiveFocus()
+    function focusList() {
+        list.forceActiveFocus();
+        if (list.currentIndex < 0 && list.count > 0)
+            list.currentIndex = 0;
+    }
 
     PlasmaComponents.ScrollView {
         anchors.fill: parent
@@ -80,6 +84,7 @@ Item {
                 width: ListView.view.width
                 text: view.sectionRole === "freshness" ? (section === "fresh" ? i18n("New since you last looked") : i18n("Earlier")) : section
                 accented: view.sectionRole === "freshness" && section === "fresh"
+                frame: view.sectionRole === "repo" ? view.frame : null
             }
 
             delegate: ActivityRow {
@@ -112,9 +117,10 @@ Item {
                     view.expandedId = (view.expandedId === item.id ? "" : item.id);
                     event.accepted = true;
                     break;
+                case Qt.Key_D:
                 case Qt.Key_M:
                     if (!(event.modifiers & Qt.ShiftModifier)) {
-                        view.engine.markRead(item);
+                        view.engine.dismiss(item);
                         event.accepted = true;
                     }
                     break;
@@ -135,48 +141,54 @@ Item {
         helpfulAction: Kirigami.Action {
             text: i18n("Clear filter")
             icon.name: "edit-clear"
-            visible: view.query !== "" || view.chip !== "all"
+            visible: view.query !== "" || view.filtered
             onTriggered: view.clearFilters()
         }
     }
 
     readonly property var placeholder: {
-        var slot = (view.tab === "pulls" || view.tab === "issues") ? "search" : view.tab;
+        var slot = (view.tab === "pulls" || view.tab === "issues") ? "search" : view.tab === "all" ? "inbox" : view.tab;
         var err = view.engine.errorFor(slot);
         if (view.engine.primaryError === Http.ERR.NO_TOKEN)
             return {
                 icon: "network-disconnect",
                 title: i18n("Not configured"),
-                body: i18n("Add a read-only GitHub token in the widget settings.")
+                body: i18n("Add a GitHub, GitLab or Codeberg account in the widget settings.")
+            };
+        if (err === Http.ERR.OFFLINE)
+            return {
+                icon: "network-disconnect",
+                title: i18n("You look offline"),
+                body: i18n("Your list appears as soon as there is a connection. This is not an empty inbox.")
+            };
+        if (err === Http.ERR.AUTH || err === Http.ERR.RATE_LIMIT || err === Http.ERR.SERVER)
+            return {
+                icon: "dialog-warning",
+                title: i18n("Not loaded yet"),
+                body: view.engine.messageFor(slot) || i18n("The server did not answer this one.")
             };
         if (err === Http.ERR.FORBIDDEN)
             return {
                 icon: "object-locked",
                 title: i18n("Token lacks access"),
-                body: i18n("This tab needs a scope the current token does not have.")
+                body: i18n("This needs a scope the current token does not have.")
             };
         if (view.query !== "")
             return {
                 icon: "search",
                 title: i18n("No matches"),
-                body: i18n("Nothing in this tab matches “%1”.", view.query)
+                body: view.engine.pinnedOnly ? view.frame.words.pinnedNoMatch(view.query) : i18n("Nothing here matches “%1”.", view.query)
             };
-        if (!view.engine.everLoaded)
+        if (!view.engine.answered(slot))
             return {
                 icon: "state-sync",
                 title: i18n("Syncing…"),
-                body: i18n("Fetching your activity from GitHub.")
-            };
-        if (view.tab === "inbox")
-            return {
-                icon: "checkmark",
-                title: i18n("Inbox zero"),
-                body: i18n("No unread notifications. The tray icon has already stepped aside.")
+                body: i18n("Fetching your activity.")
             };
         return {
             icon: "checkmark",
             title: i18n("Nothing here"),
-            body: i18n("Nothing in this tab matches the current filter.")
+            body: view.engine.pinnedOnly ? view.frame.words.pinnedEmpty : view.filtered ? i18n("Nothing matches the current filter.") : i18n("There is nothing of this kind right now.")
         };
     }
 }

@@ -21,37 +21,6 @@ Item {
     width: 440
     height: 620
 
-    readonly property var tabs: [
-        {
-            id: "inbox",
-            label: "Inbox"
-        },
-        {
-            id: "actions",
-            label: "Actions"
-        },
-        {
-            id: "pulls",
-            label: "Pulls"
-        },
-        {
-            id: "issues",
-            label: "Issues"
-        },
-        {
-            id: "profile",
-            label: "Profile"
-        },
-        {
-            id: "copilot",
-            label: "Copilot"
-        },
-        {
-            id: "status",
-            label: "Status"
-        }
-    ]
-
     property int step: 0
 
     /**
@@ -74,13 +43,22 @@ Item {
 
     H.Theme {
         id: ui
+
+        opacity: harness.glass ? 0.85 : 1
     }
 
-    // The real shell paints this; without it the translucent surfaces composite
-    // onto white and every screenshot comes out washed out.
-    Rectangle {
+    /**
+     * `--surface glass` paints the panel the shell would, at its default
+     * opacity and with nothing behind it, so a screenshot can be laid over
+     * something. Otherwise the panel is solid.
+     */
+    readonly property bool glass: Qt.application.arguments.indexOf("glass") >= 0
+
+    H.GlassPanel {
         anchors.fill: parent
-        color: ui.ink
+        theme: ui
+        glass: harness.glass
+        radius: harness.glass ? ui.radius : 0
     }
 
     readonly property var core: Core.Engine
@@ -91,13 +69,17 @@ Item {
         anchors.fill: parent
         theme: ui
         engine: core
-        tabs: harness.tabs
-        currentTab: "inbox"
-        settingsVisible: false
+        visible: !settings.visible
+        currentTab: "you"
+        kinds: ["inbox", "pulls", "issues", "actions"]
+        panes: ["profile", "copilot", "status"]
     }
 
     H.SettingsPage {
+        id: settings
+
         anchors.fill: parent
+        anchors.margins: ui.spacing * 1.5
         visible: false
         theme: ui
         settings: fakeSettings
@@ -106,6 +88,11 @@ Item {
     QtObject {
         id: fakeSettings
 
+        property string accounts: JSON.stringify(Fixtures.accounts().slice(0, 1))
+        property string attention: ""
+        property int inboxIntervalSec: 60
+        property int searchIntervalSec: 180
+        property int actionsIntervalSec: 300
         property string token: ""
         property string graphqlToken: ""
         property bool useGhCli: false
@@ -128,74 +115,152 @@ Item {
 
     Component.onCompleted: harness.fabricate()
 
-    /** Every state worth rendering, in order. */
+    /** One entry per situation: which fixtures, which tab, then what to do. */
     readonly property var states: [
         {
-            label: "inbox",
-            apply: () => chrome.currentTab = "inbox"
+            label: "you",
+            tab: "you"
         },
         {
-            label: "actions",
-            apply: () => chrome.currentTab = "actions"
+            label: "you-more",
+            tab: "you",
+            apply: v => {
+                v.select(1);
+                v.toggle(v.current);
+            }
         },
         {
-            label: "pulls",
-            apply: () => chrome.currentTab = "pulls"
+            label: "you-updates",
+            tab: "you",
+            apply: v => {
+                v.openFold = "updates";
+                core.later(v.rows[3]);
+                core.settle();
+                core.opened(v.rows[0]);
+            }
         },
         {
-            label: "issues",
-            apply: () => chrome.currentTab = "issues"
+            label: "you-bots",
+            tab: "you",
+            apply: v => v.openFold = "bots"
+        },
+        {
+            label: "you-undo",
+            tab: "you",
+            apply: v => core.done(v.rows[0])
+        },
+        {
+            label: "you-refused",
+            tab: "you",
+            apply: v => core._fail("rerun", {
+                    error: "forbidden",
+                    message: ""
+                }, core.sections.actions[0])
+        },
+        {
+            label: "you-clear",
+            scenario: "clear",
+            tab: "you"
+        },
+        {
+            label: "you-expired",
+            scenario: "expired",
+            tab: "you"
+        },
+        {
+            label: "you-offline",
+            scenario: "offline",
+            tab: "you"
+        },
+        {
+            label: "first-run",
+            scenario: "signed-out",
+            tab: "you"
+        },
+        {
+            label: "first-run-github",
+            scenario: "signed-out",
+            tab: "you",
+            apply: v => v.pick("github", false)
+        },
+        {
+            label: "first-run-own",
+            scenario: "signed-out",
+            tab: "you",
+            apply: v => v.pick("codeberg", true)
+        },
+        {
+            label: "browse",
+            tab: "browse"
+        },
+        {
+            label: "browse-pipelines",
+            tab: "browse",
+            apply: v => v.bar.kind = "actions"
+        },
+        {
+            label: "browse-pinned-first",
+            tab: "browse",
+            apply: v => {
+                v.bar.kind = "all";
+                core.pinnedRepos = "muddyblack/nixos-config, kde/plasma-workspace";
+            }
+        },
+        {
+            label: "browse-pinned",
+            tab: "browse",
+            apply: v => {
+                core.pinnedRepos = "muddyblack/nixos-config, kde/plasma-workspace";
+                core.pinnedOnly = true;
+            }
+        },
+        {
+            label: "browse-pinned-empty",
+            tab: "browse",
+            apply: v => {
+                core.pinnedRepos = "someone/quiet";
+                core.pinnedOnly = true;
+            }
+        },
+        {
+            label: "browse-search",
+            tab: "browse",
+            apply: v => {
+                v.bar.kind = "all";
+                v.bar.query = "gitpulse";
+            }
+        },
+        {
+            label: "browse-inbox-by-time",
+            tab: "browse",
+            apply: v => {
+                v.bar.query = "";
+                v.bar.kind = "inbox";
+                chrome.grouped = false;
+                core._ledger.looked = Date.now() - 30 * 60000;
+                core._ledger = Object.assign({}, core._ledger);
+            }
         },
         {
             label: "profile",
-            apply: () => chrome.currentTab = "profile"
+            tab: "profile",
+            pane: "profile"
         },
         {
             label: "copilot",
-            apply: () => chrome.currentTab = "copilot"
+            tab: "profile",
+            pane: "copilot"
         },
         {
             label: "status",
-            apply: () => chrome.currentTab = "status"
+            tab: "profile",
+            pane: "status"
         },
         {
-            label: "inbox-expanded",
-            apply: () => {
-                chrome.currentTab = "inbox";
-                chrome.expandedId = core.sections.inbox[0].id;
-            }
-        },
-        {
-            label: "actions-expanded",
-            apply: () => {
-                chrome.currentTab = "actions";
-                chrome.expandedId = core.sections.actions[1].id;   // the running one
-            }
-        },
-        {
-            label: "search",
-            apply: () => {
-                chrome.expandedId = "";
-                chrome.currentTab = "inbox";
-                chrome.searchActive = true;
-                chrome.query = "review";
-            }
-        },
-        {
-            label: "grouped",
-            apply: () => {
-                chrome.query = "";
-                chrome.searchActive = false;
-                chrome.grouped = true;
-            }
-        },
-        {
-            label: "chip-filtered",
-            apply: () => {
-                chrome.grouped = false;
-                chrome.currentTab = "actions";
-                chrome.setChip("failed");
-            }
+            label: "settings",
+            tab: "you",
+            height: 1100,
+            apply: () => settings.visible = true
         }
     ]
 
@@ -221,7 +286,18 @@ Item {
                 Qt.exit(0);
                 return;
             }
-            harness.states[harness.step].apply();
+            var state = harness.states[harness.step];
+            harness.height = state.height || 620;
+            settings.visible = false;
+            Fixtures.scenario(harness.core, state.scenario || "");
+            // Away and back, so no state inherits what the last one had open.
+            chrome.currentTab = state.tab === "you" ? "browse" : "you";
+            chrome.currentTab = state.tab;
+            chrome.grouped = true;
+            if (state.pane)
+                chrome.pane = state.pane;
+            if (state.apply)
+                state.apply(chrome.view);
             pendingGrab = true;
         }
     }

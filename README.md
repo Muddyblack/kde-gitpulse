@@ -46,15 +46,15 @@ Windows: see the [tray app setup and build instructions](docs/windows.md).
 
 ## A closer look
 
-| Inbox | Actions |
+| For you | Browse |
 | --- | --- |
-| <img src="readme/demo_inbox.svg" alt="Gitpulse inbox tab" width="440"> | <img src="readme/demo_actions.svg" alt="Gitpulse Actions tab" width="440"> |
-| Review requests, mentions, assignments and an honest unread workflow. | Recent workflow runs, with failures first. |
+| <img src="readme/for-you.png" alt="The For you tab: reviews, a question and failing pipelines waiting for you" width="440"> | <img src="readme/browse.png" alt="The Browse tab: everything from every forge, grouped by repository" width="440"> |
+| Only what is waiting for you, sorted by what it wants from you. | Everything else, searchable, grouped by repository. |
 
-| Profile | GitHub status |
+| Profile | Glass |
 | --- | --- |
-| <img src="readme/demo_profile.svg" alt="Gitpulse profile tab" width="440"> | <img src="readme/demo_status.svg" alt="Gitpulse status tab" width="440"> |
-| Contribution activity, language mix and account stats. | Component health and 90-day incident-derived strips. |
+| <img src="readme/profile.png" alt="The Profile tab with contribution graph and commit dial" width="440"> | <img src="readme/glass.png" alt="Gitpulse with the glass surface over a wallpaper" width="440"> |
+| Contribution activity, commit dial, language mix and service health. | Solid, translucent or glass, with the opacity you like. |
 
 ## At home in your desktop
 
@@ -73,7 +73,7 @@ signed in.
 
 Add as many accounts as you like, on any mix of the three. Items from every
 account land in the same lists, sorted together, counted by one badge — and
-cross-tab de-duplication is scoped per account, so `owner/repo#1` on two
+de-duplication is scoped per account, so `owner/repo#1` on two
 different forges stays two different things.
 
 A forge that does not have a feature says so in its account card rather than
@@ -84,22 +84,57 @@ status page are GitHub-only, and Forgejo has no API for re-running a workflow.
 
 | Tab | What it shows |
 | --- | --- |
-| **Inbox** | Unread notifications, with a "new since you last looked" divider |
-| **Actions** | Workflow runs across your recently-pushed repos, failures first |
-| **Pulls** | Pull requests awaiting your review, and your own |
-| **Issues** | Issues you are involved in, assignment highlighted |
-| **Profile** | Stats, a contribution heatmap in your accent colour, an hour-of-day commit dial, language mix |
-| **Copilot** | Copilot service health and billed usage |
-| **Status** | GitHub service health with a 90-day incident strip per component |
+| **For you** | What is waiting for you, sorted by what it wants: **Review**, **Reply**, **Fix**, **Finish** and newly **Assigned** |
+| **Browse** | Every notification, pull request, issue and pipeline, with search, filters and grouping by repository |
+| **Profile** | Stats, a contribution heatmap in your accent colour, an hour-of-day commit dial, language mix; next to it Copilot and GitHub service health |
+
+### Working through the list
+
+Every row in **For you** has the same three verbs:
+
+- **Done** takes it off the list. It returns when something new happens on it.
+- **Later** puts it away until tomorrow at 09:00. "Bring back" is one click.
+- **More** has the rest: re-run a failed pipeline, unsubscribe, copy the link,
+  open the repository, mute it.
+
+Opening a row does not finish it. It stays, marked *Opened*, until you answer,
+review or say Done, so nothing slips away because you had a quick look.
+Notifications that do not need you wait in one line at the bottom and clear
+together. What you set aside is remembered on this computer.
+
+**Finish** holds your own pull requests when the next move is yours: approved
+and ready to merge, approved but in conflict, or changes requested that you have
+not pushed an answer to. It stays quiet while others are at it, for drafts, and
+for anything that merges by itself. This needs GitHub; GitLab and Forgejo pull
+requests of your own stay under Browse.
+
+Review requests from Dependabot, Renovate and other bots do not count and do not
+notify. They wait in one line at the bottom, and **Clear** finishes all of them.
+If you do want them in the list, tick **A bot asks for your review** in the
+settings.
+
+One push that breaks five pipelines is one row and one notification, and
+**Re-run all** covers the five.
+
+When GitHub itself has trouble with Actions, the **Fix** group says so before
+you go looking for a mistake that is not yours.
+
+### Pinned repositories
+
+Point at a repository's heading in **Browse** and press the pin, or use
+**More ▸ Pin repo** on any row. Pinned repositories come first. The pin next to
+the search field, or <kbd>P</kbd>, shows nothing but them, and stays that way
+until you press it again. **For you** is not affected: whoever waits for you is
+waiting, pinned or not.
 
 ### The badge means one thing
 
-The tray count is **"someone is blocked on you"**, not "unread". It counts
-unread review requests, mentions, team mentions, assignments and security
-alerts, plus failing runs on your branches and PRs awaiting your review. An
-open issue on your plate is tracked but never inflates it.
+The tray count is **the number of rows in For you**, not "unread": review
+requests by people, mentions, team mentions, security alerts, failing runs on
+your branches, your own pull requests that wait for you, and new assignments. Which of these belong there, and which may send a
+desktop notification, is your choice under **Behaviour ▸ What needs you**.
 
-Cross-tab de-duplication means a `review_requested` notification and the pull
+De-duplication means a `review_requested` notification and the pull
 request behind it count **once** — the inbox wins, because that is where the
 action lives.
 
@@ -156,7 +191,12 @@ package declares `X-Plasma-NotificationArea`, so it is offered there.
 
 ## Accounts
 
-Gitpulse only ever reads. Open the widget's **Accounts** page, press
+Gitpulse reads on its own and changes something only when you press a button:
+marking a thread read, unsubscribing from it, or re-running a pipeline. Each of
+those waits a few seconds first, so you can undo it.
+
+The first time you open it, Gitpulse asks where your code is and walks you
+through signing in. More accounts go on the widget's **Accounts** page: press
 **Add account…**, pick the forge, paste a token and press **Check** — it tells
 you immediately whether the server accepted it and who it signed you in as.
 
@@ -166,9 +206,15 @@ instance all work through the same three providers.
 
 | Forge | Create a token at | Scopes |
 | --- | --- | --- |
-| **GitHub** | Settings ▸ Developer settings ▸ Personal access tokens | `notifications`, `repo` (read), `read:org`, `read:user` |
+| **GitHub** | Settings ▸ Developer settings ▸ Personal access tokens | `notifications`, `repo`, `read:org`, `read:user` |
 | **GitLab** | Preferences ▸ Access tokens | `read_api`, `read_user` |
 | **Codeberg / Forgejo** | Settings ▸ Applications | `read:notification`, `read:repository`, `read:issue`, `read:user` |
+
+Those scopes are enough to *see* everything. The buttons need a little more on
+two forges: marking a GitLab to-do done or re-running a pipeline needs `api`
+instead of `read_api`, and marking a Codeberg or Forgejo notification read needs
+`write:notification`. GitHub's classic `repo` scope has no read-only version, so
+a token that has it can also change your repositories — keep it to yourself.
 
 On GitHub you can skip the token entirely and tick **Borrow the GitHub CLI's
 token** — Gitpulse then reads whatever `gh auth token` already stores and
@@ -191,11 +237,11 @@ your first account the first time the widget starts.
 ### Rate limit
 
 Defaults poll the inbox every 60 s, searches every 180 s and Actions every
-300 s — roughly 170 of GitHub's 5000 requests per hour, worst case, per
+300 s — roughly 200 of GitHub's 5000 requests per hour, worst case, per
 account. Every GET carries its previous `ETag`, and GitHub does not count a
-`304` against the limit, so the real figure is usually far lower. The Sources settings page shows
-the estimate live as you change the intervals, and the popup footer shows what
-is actually left.
+`304` against the limit, so the real figure is usually far lower. The settings
+offer **Relaxed**, **Normal** and **Fast**; on Plasma you can also set each
+interval yourself and see the estimate as you change it.
 
 ---
 
@@ -230,8 +276,9 @@ qs ipc -p "$PWD/shell.qml" call panel toggle
 the tray helper uses `badge` and `summary` to paint itself rather than keeping
 a second copy of your token.
 
-All seven tabs are present on this side too. Only Copilot is off by default,
-since most accounts have nothing to report there.
+All three tabs are here too, with the same rows, keys and undo. Copilot is off
+by default, since most accounts have nothing to report there. This side has no
+desktop notifications.
 
 ---
 
@@ -243,28 +290,31 @@ same list in the widget.
 | Key | Action |
 | --- | --- |
 | <kbd>↑</kbd> <kbd>↓</kbd> | move through the list |
-| <kbd>Enter</kbd> | open, mark read, close |
-| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | open in the background |
-| <kbd>Space</kbd> | expand inline actions |
-| <kbd>M</kbd> | mark read |
-| <kbd>Shift</kbd>+<kbd>M</kbd> | mark all read (undoable) |
-| <kbd>/</kbd> | filter |
-| <kbd>Alt</kbd>+<kbd>1…9</kbd> | jump to a tab |
+| <kbd>Enter</kbd> | open it and close the popup |
+| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | open it and keep the popup |
+| <kbd>D</kbd> | done |
+| <kbd>L</kbd> | later: back tomorrow at 09:00 |
+| <kbd>Space</kbd> | more actions |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | undo |
+| <kbd>Shift</kbd>+<kbd>M</kbd> | clear the updates that do not need you |
+| <kbd>/</kbd> | search everything |
+| <kbd>Alt</kbd>+<kbd>1…3</kbd> | For you, Browse, Profile |
 | <kbd>G</kbd> | group by repository |
+| <kbd>P</kbd> | in Browse: only pinned repositories |
 | <kbd>R</kbd> | refresh now |
-| <kbd>Esc</kbd> | clear filter, then close |
+| <kbd>Esc</kbd> | clear the search, then close |
 
-Mouse: left-click a row opens it, middle-click dismisses it without opening,
-and the chevron expands the actions. On the tray icon, middle-click refreshes
-and the scroll wheel cycles tabs. A global shortcut can be assigned in the
-widget's own **Keyboard Shortcuts** config page.
+Mouse: click a row to open it, middle-click it to be done with it. On the tray
+icon, middle-click refreshes and the scroll wheel cycles tabs. A global shortcut
+can be assigned in the widget's own **Keyboard Shortcuts** config page.
 
 ### Undo
 
-"Mark all read" waits six seconds behind an undo toast before it contacts
-GitHub. That is not decoration: the REST API has no *mark unread*, so the only
-honest undo is one where the request has not been sent yet. The window is
-configurable, and zero sends immediately.
+Done, Clear, Unsubscribe and Re-run wait six seconds behind an undo bar before
+they contact the forge. That is not decoration: GitHub's REST API has no *mark
+unread*, so the only honest undo is one where the request has not been sent yet.
+The window is configurable, and zero sends immediately. If the forge refuses,
+the popup says so and puts the row back.
 
 ---
 
@@ -316,6 +366,8 @@ package/contents/
               GitLab.js      — GitLab endpoints + normalisation
               Forgejo.js     — Codeberg / Forgejo / Gitea, same
               Forge.js       — the registry: accounts in, a provider out
+              Triage.js      — what For you shows, and what was set aside
+              Pace.js        — Relaxed, Normal, Fast
               Format.js      — presentation helpers
   ui/         Engine.qml + the Plasma UI
   ui/shared/  QtQuick-only components both frontends use unchanged
@@ -324,6 +376,8 @@ hyprland/     Quickshell frontend, reusing code/ and Engine.qml unchanged
   tray/       Qt Widgets StatusNotifier binary that drives it over qs ipc
 tests/        run-tests.qml     — pure logic, every provider
               engine-smoke.qml  — the engine actually runs
+              engine-behaviour.qml — failures, undo, done and later
+              popup-behaviour.qml — real keys and clicks on the popup
               hyprland-smoke.qml / plasma-smoke.qml — both UIs render
               stubs/            — stand-in Plasma modules for the Plasma test
 ```
@@ -337,7 +391,7 @@ engine, the badge arithmetic or either frontend.
 
 Everything under `code/` is a `.pragma library` script with no QML
 dependencies, which is why `tests/run-tests.qml` can exercise it directly —
-286 assertions against the exact code that ships, in the exact engine it ships
+358 assertions against the exact code that ships, in the exact engine it ships
 on.
 
 ### What the tests actually verify
@@ -360,9 +414,10 @@ you hit something there, it is worth an issue.
 
 ### Both frontends are rendered in CI
 
-`make test` runs four things: the unit suite (286 assertions), an engine smoke test that proves
-the bindings evaluate and the timers stay off when they should, and then
-**both** UIs rendered offscreen through every tab and state. Any `TypeError`,
+`make test` runs the unit suite (358 assertions), an engine smoke test that
+proves the bindings evaluate and the timers stay off when they should, the
+engine's behaviour when forges fail or you change your mind, real key and mouse
+events on the popup, and then **both** UIs rendered offscreen through every tab and state. Any `TypeError`,
 `ReferenceError` or layout recursion fails the build.
 
 The Plasma run uses the stand-in Kirigami and PlasmaComponents in

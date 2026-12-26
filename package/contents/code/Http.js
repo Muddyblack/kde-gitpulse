@@ -235,7 +235,7 @@ function request(opts, cb) {
         }
 
         var parsed = null;
-        if (xhr.responseText && xhr.responseText.length) {
+        if (xhr.status !== 204 && xhr.status !== 205 && xhr.responseText && xhr.responseText.trim().length) {
             try {
                 parsed = JSON.parse(xhr.responseText);
             } catch (e) {
@@ -345,9 +345,16 @@ function empty(cb, data) {
     return null;
 }
 
-/** "https://codeberg.org/" → "https://codeberg.org". */
+/**
+ * "codeberg.org/" → "https://codeberg.org".
+ *
+ * The scheme is filled in because people type the address they know. Without
+ * one, QML's XMLHttpRequest treats the address as a local file and the request
+ * neither succeeds nor fails.
+ */
 function trimHost(host) {
-    return String(host || "").trim().replace(/\/+$/, "");
+    var h = String(host || "").trim().replace(/\/+$/, "");
+    return h === "" || /^[a-z][a-z0-9+.-]*:\/\//i.test(h) ? h : "https://" + h;
 }
 
 function query(params) {

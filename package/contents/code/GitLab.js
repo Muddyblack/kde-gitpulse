@@ -28,6 +28,9 @@ var CAPABILITIES = {
     languages: true,
     calendar: true,
     markRead: true,
+    // A to-do stays pending until it is dealt with, and GitLab ticks it off by
+    // itself when you answer. There is nothing to remember on its behalf.
+    readsOnOpen: false,
     markAllRead: true,
     // A todo is dismissed, not unsubscribed from; GitLab has no per-thread
     // subscription endpoint that matches, so the row simply does not offer it.
@@ -343,6 +346,7 @@ function mergeRequest(acct, raw) {
         number: "!" + raw.iid,
         detail: raw.user_notes_count ? raw.user_notes_count + " comments" : (raw.source_branch || ""),
         yours: author === acct.login,
+        bot: C.isBot(author),
         draft: draft,
         merged: merged,
         assigned: assigned,
@@ -465,7 +469,7 @@ function _pipelinesFor(acct, projects, cb) {
         return Http.empty(cb, []);
     var tasks = projects.map(function (p) {
         return function (done) {
-            return Http.request(_req(acct, "/projects/" + p.id + "/pipelines?per_page=3"), done);
+            return Http.request(_req(acct, "/projects/" + p.id + "/pipelines?per_page=10"), done);
         };
     });
     return Http.all(tasks, function (results) {
@@ -501,6 +505,10 @@ function pipeline(acct, raw, project) {
         avatarUrl: project.avatar || "",
         id: acct.id + ":r:" + raw.id,
         runId: raw.id,
+        // One project, one pipeline: what set it off is not a different check.
+        workflow: "pipeline",
+        commit: raw.sha,
+        trigger: raw.source,
         kind: C.KIND.RUN,
         repo: project.name,
         title: Fmt.humanise(raw.source || "pipeline"),

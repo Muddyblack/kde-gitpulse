@@ -15,8 +15,8 @@ Item {
     readonly property bool onDesktop: Plasmoid.formFactor !== PlasmaCore.Types.Horizontal && Plasmoid.formFactor !== PlasmaCore.Types.Vertical
     readonly property bool vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
     readonly property int count: slot.engine.badge.needsYou
-    // Red when failing pipelines are the reason the badge is lit at all.
-    readonly property bool urgent: slot.engine.badge.failing > 0 && slot.engine.badge.failing >= slot.count
+    // Red when everything the badge counts is something broken.
+    readonly property bool urgent: slot.count > 0 && slot.engine.badge.fixing >= slot.count
 
     // In a panel the widget is square and sized by the panel's thickness; on
     // the desktop it gets room for a label as well.

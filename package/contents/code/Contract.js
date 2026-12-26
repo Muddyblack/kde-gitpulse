@@ -70,6 +70,14 @@ function item(spec) {
         // Pull-request and issue extras. Present on every item so a filter can
         // read them unconditionally.
         draft: !!s.draft,
+        // Opened by a program: Dependabot, Renovate and their kind.
+        bot: !!s.bot,
+        // Where a pull request of your own stands: "ready", "changes" or
+        // "conflict" when the next move is yours, "" when it is not, null when
+        // the forge could not say this time.
+        verdict: s.verdict === undefined ? "" : s.verdict,
+        checksPassed: !!s.checksPassed,
+        reviewer: s.reviewer || "",
         merged: !!s.merged,
         assigned: !!s.assigned,
         reviewRequested: !!s.reviewRequested,
@@ -78,6 +86,20 @@ function item(spec) {
         // these mean.
         threadId: s.threadId || "",
         runId: s.runId || 0,
+        // What a pipeline is a run *of*, so a newer result can replace an
+        // older one: the workflow, the commit, and what set it off.
+        workflow: s.workflow ? String(s.workflow) : "",
+        commit: s.commit || "",
+        trigger: s.trigger || "",
+        superseded: false,
+        // The other failed pipelines of the same push; see rollUp().
+        also: [],
+        // Filled in by Triage.apply().
+        group: "",
+        held: "",
+        opened: false,
+        waiting: false,
+        attention: "",
         pullNumber: s.pullNumber || 0,
         additions: s.additions !== undefined && s.additions !== null ? Number(s.additions) : null,
         deletions: s.deletions !== undefined && s.deletions !== null ? Number(s.deletions) : null,
@@ -137,6 +159,67 @@ function subjectKey(accountId, apiUrl) {
     return (accountId || "") + "|" + path;
 }
 
+/** What an item is about, whichever list it arrived in. */
+function itemKey(it) {
+    return it.kind === KIND.RUN ? runKey(it) : it.subjectKey || it.id;
+}
+
+/** One pipeline on one branch, whichever run of it this happens to be. */
+function runKey(it) {
+    return ["run", it.account, it.repo, it.workflow || it.title, it.detail].join("|");
+}
+
+/**
+ * Marks every failed run a later result has already answered.
+ *
+ * Only a pass or another failure answers one: a run that is still going, or
+ * was cancelled or skipped, says nothing about whether the branch is fixed.
+ *
+ * Two triggers on the same commit — a push and the pull request it belongs
+ * to — are two separate checks, so one passing does not excuse the other.
+ *
+ * Items are marked in place and returned for convenience.
+ */
+function supersede(runs) {
+    var latest = {};
+    var list = (runs || []).slice().sort(byRunDesc);
+    list.forEach(function (r) {
+        var key = runKey(r);
+        var newer = latest[key] || [];
+        r.superseded = r.tone === "negative" && newer.some(function (n) {
+            return !(n.commit && n.commit === r.commit && n.trigger !== r.trigger);
+        });
+        if (r.tone === "positive" || r.tone === "negative")
+            latest[key] = newer.concat([r]);
+    });
+    return runs || [];
+}
+
+/** Newest run first. Run ids only ever go up; a re-run keeps its own. */
+function byRunDesc(a, b) {
+    return (Number(b.runId) || 0) - (Number(a.runId) || 0) || byUpdatedDesc(a, b);
+}
+
+/**
+ * The newest few runs of each repository, plus every failure still standing.
+ *
+ * Without the second half a red main branch leaves the list — and the badge —
+ * as soon as three unrelated runs land on top of it.
+ */
+function trimRuns(runs, perRepo) {
+    var seen = {};
+    var keep = {};
+    supersede(runs).slice().sort(byRunDesc).forEach(function (r) {
+        var repo = r.account + "|" + r.repo;
+        seen[repo] = (seen[repo] || 0) + 1;
+        if (seen[repo] <= perRepo || (r.tone === "negative" && !r.superseded))
+            keep[r.id] = true;
+    });
+    return runs.filter(function (r) {
+        return keep[r.id];
+    });
+}
+
 function labelNames(labels) {
     return (labels || []).map(function (l) {
         return typeof l === "string" ? l : (l && (l.name || l.title)) || "";
@@ -146,15 +229,23 @@ function labelNames(labels) {
 // ── badge arithmetic ────────────────────────────────────────────────────────
 
 function needsYou(it) {
-    if (!it)
-        return false;
+    return !!it && !it.held && wouldNeedYou(it);
+}
+
+/** The same question, leaving aside whether it was finished or put off here. */
+function wouldNeedYou(it) {
+    return it.attention !== "off" && asksYou(it);
+}
+
+/** Whether it is about you at all, before your settings have their say. */
+function asksYou(it) {
     switch (it.kind) {
     case KIND.NOTIFICATION:
-        return it.unread && !!NEEDS_YOU_REASONS[it.reason];
+        return (it.unread || it.waiting) && !!NEEDS_YOU_REASONS[it.reason];
     case KIND.RUN:
-        return it.tone === "negative" && it.yours;
+        return it.tone === "negative" && it.yours && !it.superseded;
     case KIND.PULL:
-        return !!it.reviewRequested;
+        return !!it.reviewRequested || (it.yours && !!it.verdict);
     default:
         // Assigned issues are tracked but never inflate the badge: the badge
         // means "someone is blocked on you", and an open issue is not that.
@@ -193,7 +284,72 @@ function dedupe(sections) {
             }
         });
     });
+    rollUp((sections.actions || []).filter(function (it) {
+        return it.counts;
+    })).forEach(function (lead) {
+        lead.also.forEach(function (it) {
+            it.counts = false;
+            it.duplicate = true;
+        });
+    });
     return sections;
+}
+
+/** The push a failed pipeline belongs to, or "" when the forge did not say. */
+function pushKey(it) {
+    return it.kind === KIND.RUN && it.commit ? ["push", it.account, it.repo, it.commit].join("|") : "";
+}
+
+/**
+ * One broken push is one thing to fix, however many pipelines noticed.
+ *
+ * Returns `items` with pipelines of the same commit folded into the newest of
+ * them, as `also`.
+ */
+function rollUp(items) {
+    var leads = {};
+    return items.slice().sort(byUpdatedDesc).filter(function (it) {
+        var key = pushKey(it);
+        it.also = [];
+        if (key && leads[key]) {
+            leads[key].also.push(it);
+            return false;
+        }
+        if (key)
+            leads[key] = it;
+        return true;
+    });
+}
+
+/** An item and whatever was folded into it. */
+function whole(it) {
+    return [it].concat(it.also || []);
+}
+
+/**
+ * What makes something news. Coarser than itemKey() for a push, where the
+ * second failing pipeline says nothing new, and finer for a pull request of
+ * yours, where "approved" does after "changes requested".
+ */
+function newsKey(it) {
+    return pushKey(it) || itemKey(it) + (it.kind === KIND.PULL && it.verdict ? "|" + it.verdict : "");
+}
+
+var BOTS = /^(dependabot|renovate|renovate-bot|github-actions|snyk-bot|greenkeeper|mergify|pre-commit-ci|allcontributors|imgbot)$/i;
+
+/** Whether an account is a program, going by its name and what the forge says. */
+function isBot(login, type) {
+    return type === "Bot" || /\[bot\]$/.test(login || "") || BOTS.test(login || "") || /^(project|group)_\d+_bot/.test(login || "");
+}
+
+/**
+ * Whether a title is one dependency bots write.
+ *
+ * A notification does not name the author of its pull request. Until the pull
+ * request itself has been seen, this is the only hint there is.
+ */
+function botTitle(title) {
+    return /^((build|chore|fix)\(deps(-dev)?\)!?: )?(bump \S.* from \S+ to \S+|bump the .+ group|update (dependency|module|rust crate|helm release) \S+ to v?\d|update \S+ (action|docker tag|digest) to \S+)/i.test(title || "");
 }
 
 function countNeeds(items) {
@@ -219,13 +375,22 @@ function badge(sections) {
     };
     var total = perTab.inbox + perTab.actions + perTab.pulls + perTab.issues;
     var tracked = (sections.inbox || []).length + (sections.actions || []).length + (sections.pulls || []).length + (sections.issues || []).length;
+    var fixing = 0;
+    for (var slot in sections) {
+        sections[slot].forEach(function (it) {
+            if (it.counts && it.group === "fix")
+                fixing++;
+        });
+    }
     return {
         needsYou: total,
+        // How many of those are something broken rather than someone waiting.
+        fixing: fixing,
         unread: countUnread(sections.inbox),
         tracked: tracked,
         perTab: perTab,
         failing: (sections.actions || []).filter(function (r) {
-            return r.tone === "negative";
+            return r.tone === "negative" && !r.superseded;
         }).length,
         toReview: (sections.pulls || []).filter(function (p) {
             return p.reviewRequested;
@@ -313,8 +478,23 @@ function search(items, query) {
     if (!q)
         return items || [];
     return (items || []).filter(function (i) {
-        return (i.title + " " + i.repo + " " + (i.detail || "")).toLowerCase().indexOf(q) >= 0;
+        return (i.title + " " + i.repo + " " + (i.detail || "") + " " + (i.actor || "")).toLowerCase().indexOf(q) >= 0;
     });
+}
+
+/**
+ * The same items with each repository's kept together, in order of arrival.
+ * Repositories for which `first(repo)` holds come before the others.
+ */
+function byRepo(items, first) {
+    var ahead = [];
+    var rest = [];
+    groupByRepo(items).forEach(function (g) {
+        (first && first(g.repo) ? ahead : rest).push(g);
+    });
+    return ahead.concat(rest).reduce(function (all, g) {
+        return all.concat(g.items);
+    }, []);
 }
 
 function groupByRepo(items) {

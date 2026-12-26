@@ -13,58 +13,42 @@ Window {
     title: "GitPulse"
     color: "transparent"
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
-    onPopupVisibleChanged: visible = popupVisible
+    onPopupVisibleChanged: {
+        visible = popupVisible;
+        if (!popupVisible)
+            core.looked();
+    }
     onVisibleChanged: popupVisible = visible
     readonly property string iconDir: Qt.resolvedUrl("../../package/contents/icons/")
     property bool popupVisible: false
     property bool settingsVisible: false
-    property string currentTab: "inbox"
+    property string currentTab: "you"
 
-    readonly property var tabs: {
-        var t = [
-            {
-                id: "inbox",
-                label: qsTr("Inbox")
-            }
-        ];
-        if (cfg.actionsEnabled)
-            t.push({
-                id: "actions",
-                label: qsTr("Actions")
-            });
-        if (cfg.pullsEnabled)
-            t.push({
-                id: "pulls",
-                label: qsTr("Pulls")
-            });
-        if (cfg.issuesEnabled)
-            t.push({
-                id: "issues",
-                label: qsTr("Issues")
-            });
-        if (cfg.profileEnabled)
-            t.push({
-                id: "profile",
-                label: qsTr("Profile")
-            });
-        if (cfg.copilotEnabled)
-            t.push({
-                id: "copilot",
-                label: qsTr("Copilot")
-            });
-        if (cfg.statusEnabled)
-            t.push({
-                id: "status",
-                label: qsTr("Status")
-            });
-        return t;
-    }
+    /** What Browse can show; "inbox" is always on. */
+    readonly property var kinds: ["inbox"].concat(cfg.pullsEnabled ? ["pulls"] : [], cfg.issuesEnabled ? ["issues"] : [], cfg.actionsEnabled ? ["actions"] : [])
+    /** What the Profile tab can show. */
+    readonly property var panes: [].concat(cfg.profileEnabled ? ["profile"] : [], cfg.copilotEnabled ? ["copilot"] : [], cfg.statusEnabled ? ["status"] : [])
 
     function mute(repo) {
         var list = String(cfg.mutedRepos || "").split(",").map(s => s.trim()).filter(s => s.length);
         if (list.indexOf(repo) < 0)
             list.push(repo);
         cfg.mutedRepos = list.join(", ");
+    }
+
+    function unmute(repo) {
+        cfg.mutedRepos = String(cfg.mutedRepos || "").split(",").map(s => s.trim()).filter(s => s.length && s !== repo).join(", ");
+    }
+
+    // ── signing in from the popup ───────────────────────────────────────────
+    /** Set while the first-run page waits for the GitHub CLI. */
+    property bool cliWanted: false
+
+    function addAccount(account) {
+        cfg.accounts = Forge.withAccount(cfg.accounts, account);
+        root.cliWanted = false;
+        root.currentTab = "you";
+        settingsPage.load();
     }
 
     // ── accounts ────────────────────────────────────────────────────────────
@@ -122,11 +106,16 @@ Window {
         property int watchRepoCount: 6
         property string repoAllowlist: ""
         property string mutedRepos: ""
+        property string pinnedRepos: ""
+        property bool pinnedOnly: false
         property string copilotOrg: ""
         property string accent: "#3daee9"
         property real backgroundOpacity: 0.85
         property bool glass: true
         property bool showUserAvatars: true
+        // See package/contents/code/Triage.js for both.
+        property string attention: ""
+        property string ledger: ""
     }
     readonly property var core: EngineNS.Engine
     Binding {
@@ -187,6 +176,16 @@ Window {
     }
     Binding {
         target: root.core
+        property: "attention"
+        value: cfg.attention
+    }
+    Binding {
+        target: root.core
+        property: "ledgerJson"
+        value: cfg.ledger
+    }
+    Binding {
+        target: root.core
         property: "participatingOnly"
         value: cfg.participatingOnly
     }
@@ -222,6 +221,16 @@ Window {
     }
     Binding {
         target: root.core
+        property: "pinnedRepos"
+        value: cfg.pinnedRepos
+    }
+    Binding {
+        target: root.core
+        property: "pinnedOnly"
+        value: cfg.pinnedOnly
+    }
+    Binding {
+        target: root.core
         property: "copilotOrg"
         value: cfg.copilotOrg
     }
@@ -236,9 +245,19 @@ Window {
         function onMuteRequested(repo) {
             root.mute(repo);
         }
+        function onUnmuteRequested(repo) {
+            root.unmute(repo);
+        }
+        function onPinsWanted(repos, only) {
+            cfg.pinnedRepos = repos;
+            cfg.pinnedOnly = only;
+        }
+        function onLedgerChanged(json) {
+            cfg.ledger = json;
+        }
     }
 
-    readonly property bool cliEnabled: accounts.some(a => a.useCli)
+    readonly property bool cliEnabled: root.cliWanted || accounts.some(a => a.useCli)
     onCliEnabledChanged: backend.setCliEnabled(cliEnabled)
     property bool loaded: false
     property string serializedSettings: JSON.stringify({
@@ -262,11 +281,15 @@ Window {
         watchRepoCount: cfg.watchRepoCount,
         repoAllowlist: cfg.repoAllowlist,
         mutedRepos: cfg.mutedRepos,
+        pinnedRepos: cfg.pinnedRepos,
+        pinnedOnly: cfg.pinnedOnly,
         copilotOrg: cfg.copilotOrg,
         accent: cfg.accent,
         backgroundOpacity: cfg.backgroundOpacity,
         glass: cfg.glass,
-        showUserAvatars: cfg.showUserAvatars
+        showUserAvatars: cfg.showUserAvatars,
+        attention: cfg.attention,
+        ledger: cfg.ledger
     })
     onSerializedSettingsChanged: {
         if (loaded)
@@ -289,16 +312,18 @@ Window {
         settingsVisible = true;
         popupVisible = true;
     }
+    readonly property var smokeViews: [["you", ""], ["browse", ""], ["profile", "profile"], ["profile", "copilot"], ["profile", "status"]]
     function smokeStep(index) {
-        if (index < tabs.length) {
+        if (index < smokeViews.length) {
             settingsVisible = false;
-            currentTab = tabs[index].id;
+            currentTab = smokeViews[index][0];
+            chrome.pane = smokeViews[index][1] || chrome.pane;
         } else {
             settingsVisible = true;
-            settingsPage.section = index === tabs.length ? "settings" : "info";
+            settingsPage.section = index === smokeViews.length ? "settings" : "info";
         }
     }
-    readonly property int smokeSteps: tabs.length + 2
+    readonly property int smokeSteps: smokeViews.length + 2
     readonly property string traySummary: !core.configured ? qsTr("GitPulse — not configured") : qsTr("GitPulse — %1 need you").arg(core.badge.needsYou)
     onTraySummaryChanged: backend.setSummary(traySummary)
     Component.onCompleted: {
@@ -318,8 +343,10 @@ Window {
             Fixtures.install(core);
         }
     }
+    // The popup handles its own Escape, which clears a search first.
     Shortcut {
         sequence: "Escape"
+        enabled: root.settingsVisible
         onActivated: root.popupVisible = false
     }
     GlassPanel {
@@ -328,18 +355,22 @@ Window {
         glass: cfg.glass
 
         PopupChrome {
+            id: chrome
             anchors.fill: parent
-            anchors.margins: ui.spacing * 1.5
             visible: !root.settingsVisible
+            focus: visible
 
             theme: ui
             engine: core
-            tabs: root.tabs
+            kinds: root.kinds
+            panes: root.panes
+            cliState: backend.cliState
             currentTab: root.currentTab
-            settingsVisible: root.settingsVisible
 
             onTabPicked: id => root.currentTab = id
-            onSettingsToggled: root.settingsVisible = true
+            onConfigure: root.settingsVisible = true
+            onConnected: account => root.addAccount(account)
+            onCliWanted: wanted => root.cliWanted = wanted
             onCloseRequested: root.popupVisible = false
             onOpenUrl: url => Qt.openUrlExternally(url)
         }

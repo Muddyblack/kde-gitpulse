@@ -3,7 +3,6 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
-import org.kde.plasma.plasmoid
 
 import "../code/Contract.js" as Contract
 import "../code/Format.js" as Fmt
@@ -14,24 +13,11 @@ ColumnLayout {
 
     required property var item
     required property var engine
+    required property var tones
 
     signal openRequested
     signal openUrlRequested(string url)
     signal done
-
-    // Cards stay legible on every surface: opaque on "solid", but letting the
-    // blurred/tinted popup show through on "translucent"/"glass" — otherwise
-    // this drawer is the one solid block left floating on a frosted popup.
-    readonly property real cardAlpha: {
-        switch (Plasmoid.configuration.surfaceMode) {
-        case "glass":
-            return Plasmoid.configuration.popupOpacity;
-        case "translucent":
-            return 0.3;
-        default:
-            return 1;
-        }
-    }
 
     readonly property bool isNotification: drawer.item.kind === Contract.KIND.NOTIFICATION
     readonly property bool isRun: drawer.item.kind === Contract.KIND.RUN
@@ -48,12 +34,92 @@ ColumnLayout {
 
     readonly property int runPull: drawer.isRun && drawer.item.pullNumber ? drawer.item.pullNumber : 0
 
+    // Styled to match shared/TextButton.qml (icon + label pill) instead of
+    // heavy stock Plasma buttons that clash with the translucent popup.
+    component DrawerButton: Rectangle {
+        id: btn
+
+        property string iconName: ""
+        property string text: ""
+        property string toolTipText: ""
+
+        signal clicked
+
+        implicitWidth: content.implicitWidth + drawer.tones.fontSize * 1.1
+        implicitHeight: Math.round(drawer.tones.fontSize * 2.0)
+        radius: drawer.tones.radiusSmall
+        color: area.containsMouse || btn.activeFocus ? drawer.tones.wash("accent", 0.18) : "transparent"
+        border.width: 1
+        border.color: btn.activeFocus || area.containsMouse ? drawer.tones.accent : drawer.tones.outline
+        opacity: btn.enabled ? 1 : 0.45
+        activeFocusOnTab: true
+
+        Accessible.role: Accessible.Button
+        Accessible.name: btn.text
+        Accessible.onPressAction: btn.clicked()
+
+        Keys.onReturnPressed: btn.clicked()
+        Keys.onEnterPressed: btn.clicked()
+        Keys.onSpacePressed: btn.clicked()
+
+        Behavior on color {
+            ColorAnimation {
+                duration: drawer.tones.shortDuration
+            }
+        }
+
+        Row {
+            id: content
+
+            anchors.centerIn: parent
+            spacing: Math.round(drawer.tones.fontSize * 0.4)
+
+            Kirigami.Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: btn.iconName !== ""
+                source: btn.iconName
+                isMask: true
+                color: drawer.tones.text
+                implicitWidth: Math.round(drawer.tones.fontSize * 1.05)
+                implicitHeight: Math.round(drawer.tones.fontSize * 1.05)
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: btn.text
+                color: drawer.tones.text
+                font.pixelSize: drawer.tones.captionSize
+                font.weight: Font.Medium
+            }
+        }
+
+        MouseArea {
+            id: area
+
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: btn.enabled
+            cursorShape: Qt.PointingHandCursor
+            onClicked: btn.clicked()
+        }
+
+        PlasmaComponents.ToolTip.text: btn.toolTipText
+        PlasmaComponents.ToolTip.visible: btn.toolTipText !== "" && area.containsMouse
+        PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
+    }
+
     spacing: Kirigami.Units.smallSpacing
 
     Rectangle {
         Layout.fillWidth: true
+        Layout.leftMargin: Kirigami.Units.smallSpacing
+        Layout.rightMargin: Kirigami.Units.smallSpacing
+        Layout.bottomMargin: Kirigami.Units.smallSpacing
         Layout.preferredHeight: inner.implicitHeight + Kirigami.Units.smallSpacing * 2
-        color: Qt.rgba(Kirigami.Theme.alternateBackgroundColor.r, Kirigami.Theme.alternateBackgroundColor.g, Kirigami.Theme.alternateBackgroundColor.b, drawer.cardAlpha)
+        radius: drawer.tones.radiusSmall
+        color: drawer.tones.track
+        border.width: 1
+        border.color: drawer.tones.line
 
         ColumnLayout {
             id: inner
@@ -62,7 +128,7 @@ ColumnLayout {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: Kirigami.Units.smallSpacing
-            anchors.leftMargin: Kirigami.Units.gridUnit * 2
+            anchors.leftMargin: Kirigami.Units.gridUnit * 1.6
             spacing: Kirigami.Units.smallSpacing
 
             // ── details ─────────────────────────────────────────────────────
@@ -98,54 +164,48 @@ ColumnLayout {
                 Layout.topMargin: Kirigami.Units.smallSpacing
                 spacing: Kirigami.Units.smallSpacing
 
-                PlasmaComponents.Button {
-                    icon.name: "internet-services"
+                DrawerButton {
+                    iconName: "internet-services"
                     text: i18n("Open")
                     onClicked: drawer.openRequested()
                 }
 
-                PlasmaComponents.Button {
+                DrawerButton {
                     visible: drawer.isNotification
-                    icon.name: "mail-mark-read"
-                    text: i18n("Mark read")
-                    enabled: drawer.item.unread === true
+                    iconName: "mail-mark-read"
+                    text: i18n("Done")
+                    enabled: drawer.item.unread === true || drawer.item.counts === true
                     onClicked: {
-                        drawer.engine.markRead(drawer.item);
+                        drawer.engine.dismiss(drawer.item);
                         drawer.done();
                     }
                 }
 
-                PlasmaComponents.Button {
+                DrawerButton {
                     visible: drawer.isNotification && drawer.caps.unsubscribe
-                    icon.name: "notifications-disabled"
+                    iconName: "notifications-disabled"
                     text: i18n("Unsubscribe")
+                    toolTipText: i18n("Stop receiving notifications for this thread")
                     onClicked: {
                         drawer.engine.unsubscribe(drawer.item);
                         drawer.done();
                     }
-
-                    PlasmaComponents.ToolTip.text: i18n("Stop receiving notifications for this thread")
-                    PlasmaComponents.ToolTip.visible: hovered
-                    PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
 
-                PlasmaComponents.Button {
+                DrawerButton {
                     visible: drawer.runPull > 0
-                    icon.name: "vcs-merge-request"
+                    iconName: "vcs-merge-request"
                     text: i18n("Pull request #%1", drawer.runPull)
+                    toolTipText: i18n("Open the pull request this run belongs to")
                     onClicked: {
                         drawer.openUrlRequested(Forge.itemPullUrl(drawer.item));
                         drawer.done();
                     }
-
-                    PlasmaComponents.ToolTip.text: i18n("Open the pull request this run belongs to")
-                    PlasmaComponents.ToolTip.visible: hovered
-                    PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
 
-                PlasmaComponents.Button {
+                DrawerButton {
                     visible: drawer.isRun && drawer.caps.rerun
-                    icon.name: "view-refresh"
+                    iconName: "view-refresh"
                     text: i18n("Re-run")
                     onClicked: {
                         drawer.engine.rerun(drawer.item);
@@ -153,8 +213,8 @@ ColumnLayout {
                     }
                 }
 
-                PlasmaComponents.Button {
-                    icon.name: "folder-git"
+                DrawerButton {
+                    iconName: "folder-git"
                     text: i18n("Repository")
                     onClicked: {
                         drawer.openUrlRequested(Forge.itemRepoUrl(drawer.item));
@@ -162,21 +222,30 @@ ColumnLayout {
                     }
                 }
 
-                PlasmaComponents.Button {
-                    icon.name: "notifications-disabled"
+                DrawerButton {
+                    readonly property bool pinned: drawer.engine.pinned(drawer.item.repo)
+
+                    iconName: pinned ? "window-unpin" : "window-pin"
+                    text: pinned ? i18n("Unpin repo") : i18n("Pin repo")
+                    toolTipText: i18n("Pinned repositories come first in Browse")
+                    onClicked: {
+                        drawer.engine.togglePin(drawer.item.repo);
+                        drawer.done();
+                    }
+                }
+
+                DrawerButton {
+                    iconName: "notifications-disabled"
                     text: i18n("Mute repo")
+                    toolTipText: i18n("Hide everything from %1 until you unmute it in settings", drawer.item.repo)
                     onClicked: {
                         drawer.engine.muteRepo(drawer.item.repo);
                         drawer.done();
                     }
-
-                    PlasmaComponents.ToolTip.text: i18n("Hide everything from %1 until you unmute it in settings", drawer.item.repo)
-                    PlasmaComponents.ToolTip.visible: hovered
-                    PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
 
-                PlasmaComponents.Button {
-                    icon.name: "edit-copy"
+                DrawerButton {
+                    iconName: "edit-copy"
                     text: i18n("Copy link")
                     onClicked: {
                         clipboard.text = drawer.item.url;

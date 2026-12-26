@@ -16,8 +16,8 @@
          written down once in Forge.js.
 
          Stored in the per-user plasmoid config under $XDG_CONFIG_HOME, which
-         is mode 0600 and not world readable. Gitpulse only ever asks for
-         read scopes, so a leaked token cannot mutate anything. -->
+         is mode 0600 and not world readable. Treat it as a secret: a classic
+         GitHub token with the repo scope can write as well as read. -->
     <entry name="accounts" type="String">
       <default></default>
     </entry>
@@ -63,7 +63,7 @@
       <default>true</default>
     </entry>
     <entry name="defaultTab" type="String">
-      <default>inbox</default>
+      <default>you</default>
     </entry>
 
     <!-- Poll intervals, in seconds. Separate per source because the search
@@ -107,6 +107,13 @@
     <entry name="mutedRepos" type="String">
       <default></default>
     </entry>
+    <!-- Kept on top in Browse, and whether Browse shows only those. -->
+    <entry name="pinnedRepos" type="String">
+      <default></default>
+    </entry>
+    <entry name="pinnedOnly" type="Bool">
+      <default>false</default>
+    </entry>
     <entry name="copilotOrg" type="String">
       <default></default>
     </entry>
@@ -144,7 +151,18 @@
       <default>true</default>
     </entry>
     <entry name="groupByRepo" type="Bool">
-      <default>false</default>
+      <default>true</default>
+    </entry>
+    <!-- What each group of For you may do: "group:notify", "group:count" or
+         "group:off", comma separated. Empty means all of them notify. See
+         package/contents/code/Triage.js. -->
+    <entry name="attention" type="String">
+      <default></default>
+    </entry>
+    <!-- What was finished, put off or opened here, as JSON. Written by the
+         widget, not meant for editing; clearing it only brings items back. -->
+    <entry name="ledger" type="String">
+      <default></default>
     </entry>
     <entry name="undoWindowSec" type="Int">
       <default>6</default>

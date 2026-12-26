@@ -25,6 +25,8 @@ QtObject {
     readonly property color textFaint: Qt.rgba(Kirigami.Theme.disabledTextColor.r, Kirigami.Theme.disabledTextColor.g, Kirigami.Theme.disabledTextColor.b, 0.7)
     readonly property color line: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.12)
     readonly property color surface: Kirigami.Theme.backgroundColor
+    /** A bar floating over a list: opaque, or the row under it reads through. */
+    readonly property color raised: Kirigami.Theme.alternateBackgroundColor
     /**
      * The unfilled part of a bar, ring or heatmap cell.
      *
@@ -33,11 +35,16 @@ QtObject {
      * on every light Plasma colour scheme.
      */
     readonly property color track: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.08)
+    /** The edge of a button or a field. */
+    readonly property color outline: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.26)
     readonly property int radiusSmall: Kirigami.Units.cornerRadius
     readonly property int spacing: Kirigami.Units.smallSpacing
     readonly property int spacingSmall: Math.round(Kirigami.Units.smallSpacing / 2)
     readonly property int shortDuration: Kirigami.Units.shortDuration
     readonly property int longDuration: Kirigami.Units.longDuration
+    readonly property int fontSize: Kirigami.Theme.defaultFont.pixelSize
+    readonly property int captionSize: Kirigami.Theme.smallFont.pixelSize
+    readonly property int titleSize: Math.round(Kirigami.Theme.defaultFont.pixelSize * 1.35)
     /** Baseline for small chrome text (pills, captions) — tracks the user's
      *  actual font/DPI scale, unlike a component hardcoding a raw pixel size. */
     readonly property int smallFontSize: Math.round(Kirigami.Theme.smallFont.pixelSize * 0.82)

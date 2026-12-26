@@ -20,48 +20,17 @@ ShellRoot {
     id: root
 
     property bool popupVisible: false
-    property bool settingsVisible: false
-    property string currentTab: "inbox"
-
-    readonly property var tabs: {
-        var t = [
-            {
-                id: "inbox",
-                label: qsTr("Inbox")
-            }
-        ];
-        if (cfg.actionsEnabled)
-            t.push({
-                id: "actions",
-                label: qsTr("Actions")
-            });
-        if (cfg.pullsEnabled)
-            t.push({
-                id: "pulls",
-                label: qsTr("Pulls")
-            });
-        if (cfg.issuesEnabled)
-            t.push({
-                id: "issues",
-                label: qsTr("Issues")
-            });
-        if (cfg.profileEnabled)
-            t.push({
-                id: "profile",
-                label: qsTr("Profile")
-            });
-        if (cfg.copilotEnabled)
-            t.push({
-                id: "copilot",
-                label: qsTr("Copilot")
-            });
-        if (cfg.statusEnabled)
-            t.push({
-                id: "status",
-                label: qsTr("Status")
-            });
-        return t;
+    onPopupVisibleChanged: {
+        if (!popupVisible)
+            core.looked();
     }
+    property bool settingsVisible: false
+    property string currentTab: "you"
+
+    /** What Browse can show; "inbox" is always on. */
+    readonly property var kinds: ["inbox"].concat(cfg.pullsEnabled ? ["pulls"] : [], cfg.issuesEnabled ? ["issues"] : [], cfg.actionsEnabled ? ["actions"] : [])
+    /** What the Profile tab can show. */
+    readonly property var panes: [].concat(cfg.profileEnabled ? ["profile"] : [], cfg.copilotEnabled ? ["copilot"] : [])
 
     readonly property string configPath: {
         var xdg = Quickshell.env("XDG_CONFIG_HOME");
@@ -74,6 +43,21 @@ ShellRoot {
         if (list.indexOf(repo) < 0)
             list.push(repo);
         cfg.mutedRepos = list.join(", ");
+    }
+
+    function unmute(repo) {
+        cfg.mutedRepos = String(cfg.mutedRepos || "").split(",").map(s => s.trim()).filter(s => s.length && s !== repo).join(", ");
+    }
+
+    // ── signing in from the popup ───────────────────────────────────────────
+    /** Set while the first-run page waits for the GitHub CLI. */
+    property bool cliWanted: false
+
+    function addAccount(account) {
+        cfg.accounts = Forge.withAccount(cfg.accounts, account);
+        root.cliWanted = false;
+        root.currentTab = "you";
+        settingsPage.load();
     }
 
     // ── accounts ────────────────────────────────────────────────────────────
@@ -110,7 +94,7 @@ ShellRoot {
     GhToken {
         id: gh
 
-        enabled: root.accounts.some(a => a.useCli)
+        enabled: root.cliWanted || root.accounts.some(a => a.useCli)
     }
 
     readonly property string iconDir: Qt.resolvedUrl("../package/contents/icons/")
@@ -156,11 +140,16 @@ ShellRoot {
             property int watchRepoCount: 6
             property string repoAllowlist: ""
             property string mutedRepos: ""
+            property string pinnedRepos: ""
+            property bool pinnedOnly: false
             property string copilotOrg: ""
             property string accent: "#3daee9"
             property real backgroundOpacity: 0.85
             property bool glass: true
             property bool showUserAvatars: true
+            // See package/contents/code/Triage.js for both.
+            property string attention: ""
+            property string ledger: ""
         }
     }
 
@@ -224,6 +213,16 @@ ShellRoot {
     }
     Binding {
         target: root.core
+        property: "attention"
+        value: cfg.attention
+    }
+    Binding {
+        target: root.core
+        property: "ledgerJson"
+        value: cfg.ledger
+    }
+    Binding {
+        target: root.core
         property: "participatingOnly"
         value: cfg.participatingOnly
     }
@@ -259,6 +258,16 @@ ShellRoot {
     }
     Binding {
         target: root.core
+        property: "pinnedRepos"
+        value: cfg.pinnedRepos
+    }
+    Binding {
+        target: root.core
+        property: "pinnedOnly"
+        value: cfg.pinnedOnly
+    }
+    Binding {
+        target: root.core
         property: "copilotOrg"
         value: cfg.copilotOrg
     }
@@ -272,6 +281,16 @@ ShellRoot {
         target: root.core
         function onMuteRequested(repo) {
             root.mute(repo);
+        }
+        function onUnmuteRequested(repo) {
+            root.unmute(repo);
+        }
+        function onPinsWanted(repos, only) {
+            cfg.pinnedRepos = repos;
+            cfg.pinnedOnly = only;
+        }
+        function onLedgerChanged(json) {
+            cfg.ledger = json;
         }
     }
 
@@ -341,22 +360,28 @@ ShellRoot {
 
             PopupChrome {
                 anchors.fill: parent
-                anchors.margins: ui.spacing * 1.5
                 visible: !root.settingsVisible
+                focus: visible
 
                 theme: ui
                 engine: core
-                tabs: root.tabs
+                kinds: root.kinds
+                panes: root.panes
+                statusEnabled: cfg.statusEnabled
+                cliState: gh.state
                 currentTab: root.currentTab
-                settingsVisible: root.settingsVisible
 
                 onTabPicked: id => root.currentTab = id
-                onSettingsToggled: root.settingsVisible = true
+                onConfigure: root.settingsVisible = true
+                onConnected: account => root.addAccount(account)
+                onCliWanted: wanted => root.cliWanted = wanted
                 onCloseRequested: root.popupVisible = false
                 onOpenUrl: url => Qt.openUrlExternally(url)
             }
 
             SettingsPage {
+                id: settingsPage
+
                 anchors.fill: parent
                 anchors.margins: ui.spacing * 1.5
                 visible: root.settingsVisible

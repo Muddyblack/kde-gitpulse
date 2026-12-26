@@ -112,6 +112,18 @@ KCM.SimpleKCM {
         });
     }
 
+    /** What the token must additionally allow before the buttons work. */
+    function actionNote(provider) {
+        switch (provider) {
+        case "github":
+            return i18n("Classic tokens have no read-only version of repo, so this one can also change your repositories; Gitpulse only uses that to re-run a workflow when you press the button.");
+        case "gitlab":
+            return i18n("Marking a to-do as done and re-running a pipeline need api instead of read_api.");
+        default:
+            return i18n("Marking a notification as read needs write:notification instead.");
+        }
+    }
+
     /** "owner/repo, owner/repo" → ["owner/repo", "owner/repo"], empty entries dropped. */
     readonly property var mutedList: page.cfg_mutedRepos.split(",").map(s => s.trim()).filter(s => s.length > 0)
 
@@ -297,9 +309,7 @@ KCM.SimpleKCM {
                         wrapMode: Text.Wrap
                         font: Kirigami.Theme.smallFont
                         color: Kirigami.Theme.disabledTextColor
-                        // Read-only scopes throughout: a leaked Gitpulse token
-                        // cannot change anything on any of the three forges.
-                        text: i18n("Read-only scopes: %1. Create one at %2", card.descriptor.scopes, Forge.tokenUrl({
+                        text: i18n("Scopes to read your activity: %1. %2 Create one at %3", card.descriptor.scopes, page.actionNote(card.provider), Forge.tokenUrl({
                             provider: card.provider,
                             host: card.host
                         }))
@@ -321,7 +331,7 @@ KCM.SimpleKCM {
                         wrapMode: Text.Wrap
                         font: Kirigami.Theme.smallFont
                         color: Kirigami.Theme.disabledTextColor
-                        text: i18n("Only needed if the Profile tab reports that GraphQL was refused. Fine-grained tokens are excellent for everything else and frequently rejected there.")
+                        text: i18n("Only needed if Profile reports that GraphQL was refused. Fine-grained tokens are excellent for everything else and frequently rejected there.")
                     }
 
                     // ── what this forge cannot do ───────────────────────────
@@ -405,7 +415,7 @@ KCM.SimpleKCM {
                 wrapMode: Text.Wrap
                 font: Kirigami.Theme.smallFont
                 color: Kirigami.Theme.disabledTextColor
-                text: i18n("Off by default: belonging to one large organisation otherwise fills the Actions tab with pipelines you have never touched.")
+                text: i18n("Off by default: belonging to one large organisation otherwise fills Browse with pipelines you have never touched.")
             }
 
             QQC2.Label {
@@ -413,7 +423,7 @@ KCM.SimpleKCM {
                 wrapMode: Text.Wrap
                 font: Kirigami.Theme.smallFont
                 color: Kirigami.Theme.disabledTextColor
-                text: i18n("How many of your most recently pushed repositories the Actions tab follows, per account. Each one costs a request per poll.")
+                text: i18n("How many of your most recently pushed repositories to follow for pipelines, per account. Each one costs a request per poll.")
             }
 
             QQC2.TextArea {

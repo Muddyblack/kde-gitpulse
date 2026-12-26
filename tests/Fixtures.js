@@ -14,6 +14,8 @@
 .import "../package/contents/code/GitHub.js" as GH
 .import "../package/contents/code/Forgejo.js" as FJ
 .import "../package/contents/code/Forge.js" as Forge
+.import "../package/contents/code/Http.js" as Http
+.import "../package/contents/code/Triage.js" as Triage
 
 /**
  * Two accounts on two forges, so the account strip and the per-item forge
@@ -79,7 +81,7 @@ function install(core) {
                 full_name: "muddyblack/gitpulse"
             },
             subject: {
-                title: "Review requested: popup tab order",
+                title: "Keep the tab order when the popup reopens",
                 type: "PullRequest",
                 url: "https://api.github.com/repos/muddyblack/gitpulse/pulls/14"
             }
@@ -109,6 +111,32 @@ function install(core) {
                 type: "PullRequest",
                 url: "https://api.github.com/repos/muddyblack/dotfiles/pulls/5"
             }
+        }), GH.notification(ACC, {
+            id: "5",
+            unread: true,
+            reason: "subscribed",
+            updated_at: iso(95),
+            repository: {
+                full_name: "kde/plasma-workspace"
+            },
+            subject: {
+                title: "Release notes for 6.4",
+                type: "Issue",
+                url: "https://api.github.com/repos/kde/plasma-workspace/issues/71"
+            }
+        }), GH.notification(ACC, {
+            id: "6",
+            unread: true,
+            reason: "author",
+            updated_at: iso(310),
+            repository: {
+                full_name: "muddyblack/dotfiles"
+            },
+            subject: {
+                title: "Merged: waybar cleanup",
+                type: "PullRequest",
+                url: "https://api.github.com/repos/muddyblack/dotfiles/pulls/6"
+            }
         }), FJ.notification(CB, {
             id: 4,
             unread: true,
@@ -117,7 +145,7 @@ function install(core) {
                 full_name: "muddyblack/forgejo-thing"
             },
             subject: {
-                title: "Review requested: drop the vendored copy",
+                title: "Drop the vendored copy",
                 type: "Pull",
                 html_url: "https://codeberg.org/muddyblack/forgejo-thing/pulls/3"
             }
@@ -204,6 +232,36 @@ function install(core) {
             }
         })];
     pulls[0].reviewRequested = true;
+    var pull = function (id, number, repo, title, minutes, login, type) {
+        return GH.searchItem(ACC, {
+            id: id,
+            number: number,
+            title: title,
+            state: "open",
+            updated_at: iso(minutes),
+            html_url: "https://github.com/" + repo + "/pull/" + number,
+            repository_url: "https://api.github.com/repos/" + repo,
+            url: "https://api.github.com/repos/" + repo + "/issues/" + number,
+            user: {
+                login: login,
+                type: type,
+                avatar_url: "https://example.invalid/" + login + ".png"
+            },
+            assignees: [],
+            pull_request: {
+                url: "https://api.github.com/repos/" + repo + "/pulls/" + number
+            }
+        });
+    };
+    var ready = pull(22, 31, "kde/plasma-workspace", "Remember the size of a resized popup", 35, "muddyblack", "User");
+    ready.verdict = "ready";
+    ready.checksPassed = true;
+    pulls.push(ready);
+    [["Bump actions/checkout from 4 to 5", 101], ["Update dependency vite to v7", 102], ["Bump ruff from 0.12.1 to 0.13.0", 103]].forEach(function (b, i) {
+        var it = pull(b[1], b[1], "muddyblack/gitpulse", b[0], 200 + i * 60, i === 1 ? "renovate[bot]" : "dependabot[bot]", "Bot");
+        it.reviewRequested = true;
+        pulls.push(it);
+    });
 
     var issues = [GH.searchItem(ACC, {
             id: 31,
@@ -236,14 +294,21 @@ function install(core) {
         pulls: pulls,
         issues: issues
     };
-    core.badge = Contract.badge(sections);
-    core.sections = sections;
+    core._raw = sections;
+    core._fixture = sections;
+    core._render();
     core.everLoaded = true;
+    core._answered = {
+        inbox: true,
+        search: true,
+        actions: true
+    };
     core.lastUpdateMs = now - 12000;
     core.rateLimit = 5000;
     core.rateRemaining = 4870;
 
     // The Status and Profile panes read these directly.
+    core.statusEnabled = true;
     core.statusComponents = [
         {
             id: "git",
@@ -416,4 +481,61 @@ function install(core) {
             }
         ]
     };
+}
+
+/** Put the installed fixtures into one of the situations a user can be in. */
+function scenario(core, name) {
+    core._clearPending();
+    core.pinnedRepos = "";
+    core.pinnedOnly = false;
+    core.failure = null;
+    core.errors = {};
+    core._accountSlots = {};
+    core._ledger = Triage.blank();
+    core._readHere = {};
+    core.everLoaded = true;
+    core.accountsJson = Forge.stringify(accounts());
+    core._restartTimer.stop();
+    core._raw = core._fixture;
+    core.lastUpdateMs = Date.now() - 12000;
+    switch (name) {
+    case "clear":
+        core._raw = {
+            inbox: core._fixture.inbox.filter(function (it) {
+                return it.reason === "state_change";
+            }),
+            actions: [],
+            pulls: [],
+            issues: []
+        };
+        break;
+    case "expired":
+        core._accountSlots = {
+            cb: {
+                inbox: {
+                    error: Http.ERR.AUTH,
+                    message: ""
+                }
+            }
+        };
+        break;
+    case "offline":
+        core._raw = {
+            inbox: [],
+            actions: [],
+            pulls: [],
+            issues: []
+        };
+        core.everLoaded = false;
+        core.lastUpdateMs = 0;
+        core.errors = {
+            inbox: Http.ERR.OFFLINE
+        };
+        break;
+    case "signed-out":
+        core.accountsJson = "";
+        core._restartTimer.stop();
+        break;
+    }
+    core._render(true);
 }
